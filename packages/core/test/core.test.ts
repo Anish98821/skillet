@@ -50,7 +50,7 @@ describe("frontmatter", () => {
 describe("config", () => {
   it("fills defaults and lowercases maintainers", () => {
     expect(cfg.maintainers).toEqual(["boss"]);
-    expect(cfg.discussions.category).toBe("Skills");
+    expect(cfg.discussions.category).toBe("Show and tell");
   });
   it("rejects a bad name", () => {
     expect(() => parseConfig('{"name":"Not Kebab"}')).toThrow(/kebab/);

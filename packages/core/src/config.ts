@@ -8,7 +8,7 @@ export const DEFAULT_CONFIG: CommonsConfig = {
   description: "Claude skills shared by the team",
   maintainers: [],
   promotion: { minVotes: 5 },
-  discussions: { category: "Skills" },
+  discussions: { category: "Show and tell" },
   limits: { maxFilesPerSkill: 50, maxBytesPerSkill: 1024 * 1024 },
 };
 

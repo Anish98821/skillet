@@ -7368,7 +7368,7 @@ var DEFAULT_CONFIG = {
   description: "Claude skills shared by the team",
   maintainers: [],
   promotion: { minVotes: 5 },
-  discussions: { category: "Skills" },
+  discussions: { category: "Show and tell" },
   limits: { maxFilesPerSkill: 50, maxBytesPerSkill: 1024 * 1024 }
 };
 var KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

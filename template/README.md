@@ -28,7 +28,7 @@ Or in Claude Code:
 skc publish ~/.claude/skills/my-skill
 ```
 
-This opens a pull request adding `skills/<your-login>/my-skill/`. It merges itself once the check passes. Each skill gets a discussion in **Discussions → Skills**; an upvote there is a vote.
+This opens a pull request adding `skills/<your-login>/my-skill/`. It merges itself once the check passes. Each skill gets a discussion in **Discussions → Show and tell**; an upvote there is a vote.
 
 ## Promote
 
