@@ -1,0 +1,8 @@
+{
+  "name": "commons",
+  "displayName": "Skill Commons",
+  "description": "Claude skills shared by the team",
+  "maintainers": [],
+  "promotion": { "minVotes": 5 },
+  "discussions": { "category": "Skills" }
+}

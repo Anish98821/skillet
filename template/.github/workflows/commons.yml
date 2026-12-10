@@ -1,0 +1,57 @@
+name: commons
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      command:
+        description: What to run
+        type: choice
+        options: [index, promote]
+        default: index
+      skill:
+        description: "Skill to promote, like anish/report-gen"
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  discussions: write
+  issues: write
+  actions: write
+
+concurrency:
+  group: commons-${{ github.event_name == 'pull_request' && github.event.number || 'main' }}
+
+jobs:
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Anish98821/skill-commons@v0
+        with:
+          command: check
+
+  index:
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.command == 'index')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Anish98821/skill-commons@v0
+        with:
+          command: index
+
+  promote:
+    if: github.event_name == 'workflow_dispatch' && inputs.command == 'promote'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Anish98821/skill-commons@v0
+        with:
+          command: promote
+          skill: ${{ inputs.skill }}

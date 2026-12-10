@@ -1,0 +1,47 @@
+name: Skill Commons
+description: Check, index and promote skills in a skill commons repo
+author: skill-commons
+branding:
+  icon: book-open
+  color: purple
+inputs:
+  command:
+    description: "check (pull requests), index (catalog, marketplace, votes) or promote"
+    required: false
+  token:
+    description: Token with contents, pull-requests, discussions, issues and actions write
+    required: false
+    default: ${{ github.token }}
+  skill:
+    description: "Skill id to promote, like anish/report-gen"
+    required: false
+  auto-merge:
+    description: Merge pull requests that only touch the author's own skills once they pass
+    required: false
+    default: "true"
+  index-workflow:
+    description: Workflow file to dispatch for an index run after an auto-merge
+    required: false
+    default: commons.yml
+  discussions:
+    description: Open a discussion per skill and count its upvotes as votes
+    required: false
+    default: "true"
+  promotion-issue:
+    description: Keep an issue listing skills with enough votes for promotion
+    required: false
+    default: "true"
+  commit:
+    description: Commit catalog.json and the marketplace file when they change
+    required: false
+    default: "true"
+outputs:
+  changed:
+    description: Whether index changed the catalog
+  self-serve:
+    description: Whether the pull request only touches the author's own skills
+  merged:
+    description: Whether check merged the pull request
+runs:
+  using: node24
+  main: action/index.cjs
