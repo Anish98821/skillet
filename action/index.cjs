@@ -8050,23 +8050,24 @@ async function promote(gh, repo, cfg) {
   (0, import_node_fs.mkdirSync)((0, import_node_path.join)(workspace, "org"), { recursive: true });
   git("mv", skill.path, target);
   git("commit", "-m", `Promote ${skill.id} to the org set`);
-  git("push", "-u", "origin", branch);
-  const votes = input("votes");
-  const pr = await gh.createPull(
-    repo,
-    branch,
-    base,
-    `Promote ${skill.id} to the org set`,
-    [
-      `Moves \`${skill.path}\` to \`${target}\`, so it ships in the \`org\` plugin for everyone.`,
-      votes ? `
-Votes: ${votes}` : "",
-      "",
-      `Requested by @${actor}. Original author: @${skill.author}.`
-    ].join("\n")
-  );
-  log(`opened ${pr.html_url}`);
-  summary(`Opened [#${pr.number}](${pr.html_url}) to promote \`${skill.id}\`.`);
+  git("push", "--force", "-u", "origin", branch);
+  const title = `Promote ${skill.id} to the org set`;
+  const body = [
+    `Moves \`${skill.path}\` to \`${target}\`, so it ships in the \`org\` plugin for everyone.`,
+    "",
+    `Requested by @${actor}. Original author: @${skill.author}.`
+  ].join("\n");
+  try {
+    const pr = await gh.createPull(repo, branch, base, title, body);
+    log(`opened ${pr.html_url}`);
+    summary(`Opened [#${pr.number}](${pr.html_url}) to promote \`${skill.id}\`.`);
+  } catch (e) {
+    const url = `https://github.com/${repo.owner}/${repo.repo}/compare/${base}...${encodeURIComponent(branch)}?expand=1&title=${encodeURIComponent(title)}`;
+    warn(`pushed ${branch} but could not open the pull request (${e.message}). Open it here: ${url}`);
+    summary(`Pushed \`${branch}\`. [Open the pull request](${url}).
+
+To let the workflow open it, turn on **Settings \u2192 Actions \u2192 General \u2192 Allow GitHub Actions to create and approve pull requests**.`);
+  }
 }
 async function main() {
   const token = input("token") || process.env.GITHUB_TOKEN;

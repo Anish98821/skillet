@@ -303,22 +303,23 @@ async function promote(gh: GitHub, repo: RepoRef, cfg: CommonsConfig) {
   mkdirSync(join(workspace, "org"), { recursive: true });
   git("mv", skill.path, target);
   git("commit", "-m", `Promote ${skill.id} to the org set`);
-  git("push", "-u", "origin", branch);
-  const votes = input("votes");
-  const pr = await gh.createPull(
-    repo,
-    branch,
-    base,
-    `Promote ${skill.id} to the org set`,
-    [
-      `Moves \`${skill.path}\` to \`${target}\`, so it ships in the \`org\` plugin for everyone.`,
-      votes ? `\nVotes: ${votes}` : "",
-      "",
-      `Requested by @${actor}. Original author: @${skill.author}.`,
-    ].join("\n"),
-  );
-  log(`opened ${pr.html_url}`);
-  summary(`Opened [#${pr.number}](${pr.html_url}) to promote \`${skill.id}\`.`);
+  git("push", "--force", "-u", "origin", branch);
+  const title = `Promote ${skill.id} to the org set`;
+  const body = [
+    `Moves \`${skill.path}\` to \`${target}\`, so it ships in the \`org\` plugin for everyone.`,
+    "",
+    `Requested by @${actor}. Original author: @${skill.author}.`,
+  ].join("\n");
+  try {
+    const pr = await gh.createPull(repo, branch, base, title, body);
+    log(`opened ${pr.html_url}`);
+    summary(`Opened [#${pr.number}](${pr.html_url}) to promote \`${skill.id}\`.`);
+  } catch (e) {
+    // Repos can forbid Actions from opening PRs; the branch is pushed, so hand over a link.
+    const url = `https://github.com/${repo.owner}/${repo.repo}/compare/${base}...${encodeURIComponent(branch)}?expand=1&title=${encodeURIComponent(title)}`;
+    warn(`pushed ${branch} but could not open the pull request (${(e as Error).message}). Open it here: ${url}`);
+    summary(`Pushed \`${branch}\`. [Open the pull request](${url}).\n\nTo let the workflow open it, turn on **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests**.`);
+  }
 }
 
 // ---- entry ----
