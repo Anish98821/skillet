@@ -1,12 +1,12 @@
 {
-  "name": "skill-commons",
+  "name": "skill-commons-monorepo",
   "private": true,
   "version": "0.1.0",
   "type": "module",
   "scripts": {
     "build": "pnpm -r build",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p packages/vscode/tsconfig.json --noEmit"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

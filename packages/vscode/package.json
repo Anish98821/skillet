@@ -1,0 +1,87 @@
+{
+  "name": "skill-commons",
+  "displayName": "Skill Commons",
+  "description": "Browse, try, publish and vote on your team's Claude skills",
+  "version": "0.1.0",
+  "publisher": "anish98821",
+  "license": "MIT",
+  "private": true,
+  "repository": { "type": "git", "url": "https://github.com/Anish98821/skill-commons" },
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["AI", "Other"],
+  "main": "./dist/extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [{ "id": "skillCommons", "title": "Skills", "icon": "media/icon.svg" }]
+    },
+    "views": {
+      "skillCommons": [
+        { "id": "skillCommons.catalog", "name": "Commons" },
+        { "id": "skillCommons.installed", "name": "Installed" }
+      ]
+    },
+    "viewsWelcome": [
+      { "view": "skillCommons.catalog", "contents": "No commons yet.\n[Follow a repo](command:skillCommons.follow)", "when": "skillCommons.noRepos" },
+      { "view": "skillCommons.installed", "contents": "No skills installed." }
+    ],
+    "commands": [
+      { "command": "skillCommons.refresh", "title": "Refresh", "icon": "$(refresh)", "category": "Skill Commons" },
+      { "command": "skillCommons.follow", "title": "Follow Repo", "icon": "$(add)", "category": "Skill Commons" },
+      { "command": "skillCommons.unfollow", "title": "Unfollow Repo", "category": "Skill Commons" },
+      { "command": "skillCommons.show", "title": "Open", "icon": "$(go-to-file)", "category": "Skill Commons" },
+      { "command": "skillCommons.try", "title": "Try", "icon": "$(cloud-download)", "category": "Skill Commons" },
+      { "command": "skillCommons.tryProject", "title": "Try in This Project", "category": "Skill Commons" },
+      { "command": "skillCommons.remove", "title": "Remove", "icon": "$(trash)", "category": "Skill Commons" },
+      { "command": "skillCommons.vote", "title": "Vote", "icon": "$(triangle-up)", "category": "Skill Commons" },
+      { "command": "skillCommons.unvote", "title": "Remove Vote", "icon": "$(close)", "category": "Skill Commons" },
+      { "command": "skillCommons.discussion", "title": "Open Discussion", "icon": "$(comment-discussion)", "category": "Skill Commons" },
+      { "command": "skillCommons.publish", "title": "Publish Skill", "icon": "$(cloud-upload)", "category": "Skill Commons" },
+      { "command": "skillCommons.update", "title": "Update Installed", "icon": "$(sync)", "category": "Skill Commons" },
+      { "command": "skillCommons.saveSet", "title": "Save Project Skills as Set", "icon": "$(save)", "category": "Skill Commons" },
+      { "command": "skillCommons.applySet", "title": "Apply Set to Project", "icon": "$(layers)", "category": "Skill Commons" }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "skillCommons.follow", "when": "view == skillCommons.catalog", "group": "navigation@1" },
+        { "command": "skillCommons.refresh", "when": "view == skillCommons.catalog", "group": "navigation@2" },
+        { "command": "skillCommons.unfollow", "when": "view == skillCommons.catalog" },
+        { "command": "skillCommons.applySet", "when": "view == skillCommons.installed", "group": "navigation@1" },
+        { "command": "skillCommons.saveSet", "when": "view == skillCommons.installed", "group": "navigation@2" },
+        { "command": "skillCommons.update", "when": "view == skillCommons.installed", "group": "navigation@3" },
+        { "command": "skillCommons.publish", "when": "view == skillCommons.installed" }
+      ],
+      "view/item/context": [
+        { "command": "skillCommons.try", "when": "viewItem =~ /^skill(?!.*installed)/", "group": "inline@1" },
+        { "command": "skillCommons.vote", "when": "viewItem =~ /^skill.*community(?!.*voted)/", "group": "inline@2" },
+        { "command": "skillCommons.unvote", "when": "viewItem =~ /^skill.*voted/", "group": "inline@2" },
+        { "command": "skillCommons.try", "when": "viewItem =~ /^skill/", "group": "1_try@1" },
+        { "command": "skillCommons.tryProject", "when": "viewItem =~ /^skill/", "group": "1_try@2" },
+        { "command": "skillCommons.discussion", "when": "viewItem =~ /^skill.*community/", "group": "2_vote@1" },
+        { "command": "skillCommons.remove", "when": "viewItem =~ /^installed/", "group": "inline@1" },
+        { "command": "skillCommons.publish", "when": "viewItem =~ /^installed.*local/", "group": "1@1" }
+      ],
+      "explorer/context": [
+        { "command": "skillCommons.publish", "when": "explorerResourceIsFolder", "group": "z_skillCommons" }
+      ],
+      "commandPalette": [
+        { "command": "skillCommons.try", "when": "false" },
+        { "command": "skillCommons.tryProject", "when": "false" },
+        { "command": "skillCommons.remove", "when": "false" },
+        { "command": "skillCommons.vote", "when": "false" },
+        { "command": "skillCommons.unvote", "when": "false" },
+        { "command": "skillCommons.discussion", "when": "false" },
+        { "command": "skillCommons.show", "when": "false" }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "esbuild src/extension.ts --bundle --platform=node --target=node20 --format=cjs --external:vscode --outfile=dist/extension.js --legal-comments=none",
+    "package": "pnpm build && vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@skill-commons/core": "workspace:*",
+    "@types/vscode": "~1.90.0",
+    "@vscode/vsce": "^3.2.0"
+  }
+}
