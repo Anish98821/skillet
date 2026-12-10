@@ -7,6 +7,7 @@ import {
   GitHub,
   installSkill,
   listInstalled,
+  liveVotes,
   loadCatalog,
   loadUserConfig,
   parseConfig,
@@ -23,6 +24,7 @@ import {
   type RemoteCatalog,
   type Scope,
   type SetItem,
+  type TreeEntry,
 } from "@skill-commons/core";
 
 declare const VERSION: string;
@@ -96,6 +98,26 @@ async function catalogs(): Promise<RemoteCatalog[]> {
   return Promise.all((await repos()).map((r) => loadCatalog(gh(), parseRepo(r))));
 }
 
+const voted = new Set<string>();
+
+/** Replace catalog vote counts (updated by the index run) with live ones. */
+async function refreshVotes(cat: RemoteCatalog): Promise<void> {
+  const withThreads = cat.catalog.skills.filter((s) => s.tier === "community" && s.discussion);
+  if (!withThreads.length) return;
+  try {
+    const live = await liveVotes(gh(), cat.repo, withThreads.map((s) => s.discussion!.number));
+    for (const s of withThreads) {
+      const v = live.get(s.discussion!.number);
+      if (!v) continue;
+      s.votes = v.votes;
+      s.candidate = v.votes >= cat.catalog.promotion.minVotes;
+      if (v.mine) voted.add(s.id);
+    }
+  } catch {
+    // Catalog counts are fine as a fallback.
+  }
+}
+
 /** Resolve an id across followed repos. `acme/commons:anish/tidy` pins the repo. */
 async function resolve(query: string): Promise<{ cat: RemoteCatalog; entry: CatalogEntry }> {
   let q = query;
@@ -137,7 +159,7 @@ function printEntries(entries: CatalogEntry[], installedIds: Set<string>) {
   const cols = process.stdout.columns || 100;
   for (const e of entries) {
     const mark = installedIds.has(e.id) ? "✓" : " ";
-    const votes = e.tier === "org" ? "org" : `▲${e.votes}`;
+    const votes = e.tier === "org" ? "org" : `${voted.has(e.id) ? "▲" : "△"}${e.votes}`;
     console.log(`${mark} ${pad(e.id, w)}${pad(votes, 6)}${truncate(e.description, Math.max(20, cols - w - 10))}`);
   }
 }
@@ -162,7 +184,7 @@ async function follow(arg?: string) {
   const name = repoString(r);
   if (!cfg.repos.includes(name)) cfg.repos.push(name);
   await saveUserConfig(cfg);
-  console.log(`Following ${catalog.displayName} (${name}), ${catalog.skills.length} skills.`);
+  console.log(`Following ${catalog.displayName} (${name}), ${catalog.skills.length} skill${catalog.skills.length === 1 ? "" : "s"}.`);
 }
 
 async function unfollow(arg?: string) {
@@ -175,6 +197,7 @@ async function unfollow(arg?: string) {
 
 async function list(query?: string) {
   const cats = await catalogs();
+  await Promise.all(cats.map(refreshVotes));
   const ids = await installedIds();
   const all = cats.flatMap((c) => {
     let e = query ? searchSkills(c.catalog, query) : c.catalog.skills;
@@ -197,9 +220,10 @@ async function list(query?: string) {
 async function show(arg?: string) {
   if (!arg) throw new UsageError("skc show <id>");
   const { cat, entry } = await resolve(arg);
+  await refreshVotes(cat);
   const md = await gh().getText(cat.repo, `${entry.path}/SKILL.md`, cat.ref);
   out({ repo: repoString(cat.repo), ...entry, skillMd: md }, () => {
-    console.log(`${entry.id}  ${entry.tier === "org" ? "org" : `▲${entry.votes}`}`);
+    console.log(`${entry.id}  ${entry.tier === "org" ? "org" : `${voted.has(entry.id) ? "▲" : "△"}${entry.votes}`}`);
     if (entry.discussion) console.log(entry.discussion.url);
     console.log("");
     console.log(md ?? "(SKILL.md not found)");
@@ -241,6 +265,8 @@ async function update() {
   for (const s of scopes) targets.push(...(await listInstalled(s)).filter((i) => i.provenance));
   if (!targets.length) return console.log("Nothing to update.");
   const cache = new Map<string, RemoteCatalog>();
+  const treeCache = new Map<string, Promise<TreeEntry[]>>();
+  let changed = 0;
   for (const t of targets) {
     const p = t.provenance!;
     try {
@@ -255,14 +281,19 @@ async function update() {
           continue;
         }
       }
+      let trees = treeCache.get(p.repo);
+      if (!trees) treeCache.set(p.repo, (trees = gh().getTree(cat.repo, cat.ref).then((t) => t.entries)));
+      const folderSha = (await trees).find((e) => e.type === "tree" && e.path === entry!.path)?.sha;
+      if (folderSha === p.sha && entry.id === p.id) continue;
       const { sha, files } = await downloadSkill(gh(), cat.repo, cat.ref, entry);
-      if (sha === p.sha && entry.id === p.id) continue;
       await installSkill(t.scope, t.name, files, { repo: p.repo, id: entry.id, sha }, { force: true });
+      changed++;
       console.log(`↻ ${t.name}${entry.id !== p.id ? ` (now ${entry.id})` : ""}`);
     } catch (e) {
       console.log(`- ${t.name}: ${(e as Error).message}`);
     }
   }
+  if (!changed) console.log("Up to date.");
 }
 
 async function publish(arg?: string) {

@@ -13,6 +13,7 @@ export type Scope = "user" | "project";
 export interface Provenance {
   repo: string;
   id: string;
+  /** Tree sha of the skill folder it was installed from. */
   sha: string;
   installedAt: string;
 }

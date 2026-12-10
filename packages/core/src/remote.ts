@@ -39,16 +39,16 @@ export interface SkillFile {
   content: Uint8Array;
 }
 
-/** Download every file of a skill. Returns the files and the commit sha they came from. */
+/** Download every file of a skill. `sha` is the skill folder's tree sha, which changes only when its files do. */
 export async function downloadSkill(gh: GitHub, repo: RepoRef, ref: string, entry: Pick<CatalogEntry, "path">): Promise<{ sha: string; files: SkillFile[] }> {
   const { entries } = await gh.getTree(repo, ref);
-  const commit = await gh.rest<{ sha: string }>("GET", `/repos/${repo.owner}/${repo.repo}/commits/${encodeURIComponent(ref)}`);
+  const folder = entries.find((e) => e.type === "tree" && e.path === entry.path);
   const prefix = entry.path + "/";
   const wanted = entries.filter((e) => e.type === "blob" && e.path.startsWith(prefix));
-  if (!wanted.length) throw new Error(`${entry.path} not found in ${repoString(repo)}@${ref}`);
+  if (!folder || !wanted.length) throw new Error(`${entry.path} not found in ${repoString(repo)}@${ref}`);
   const files: SkillFile[] = [];
   for (const e of wanted) files.push({ rel: e.path.slice(prefix.length), content: await gh.getBlob(repo, e.sha) });
-  return { sha: commit.sha, files };
+  return { sha: folder.sha, files };
 }
 
 export function findSkill(catalog: Catalog, query: string): CatalogEntry {
@@ -69,4 +69,22 @@ export function searchSkills(catalog: Catalog, query: string): CatalogEntry[] {
     const hay = `${s.id} ${s.description}`.toLowerCase();
     return words.every((w) => hay.includes(w));
   });
+}
+
+/** Current upvotes for discussions, by number. Missing discussions are left out. */
+export async function liveVotes(gh: GitHub, repo: RepoRef, numbers: number[]): Promise<Map<number, { votes: number; mine: boolean }>> {
+  const out = new Map<number, { votes: number; mine: boolean }>();
+  for (let i = 0; i < numbers.length; i += 50) {
+    const chunk = numbers.slice(i, i + 50);
+    const fields = chunk.map((n) => `d${n}:discussion(number:${n}){upvoteCount viewerHasUpvoted}`).join(" ");
+    const d = await gh.graphql<{ repository: Record<string, { upvoteCount: number; viewerHasUpvoted: boolean } | null> }>(
+      `query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){${fields}}}`,
+      { owner: repo.owner, repo: repo.repo },
+    );
+    for (const n of chunk) {
+      const v = d.repository[`d${n}`];
+      if (v) out.set(n, { votes: v.upvoteCount, mine: v.viewerHasUpvoted });
+    }
+  }
+  return out;
 }
