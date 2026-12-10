@@ -25,31 +25,31 @@ import {
   type Scope,
   type SetItem,
   type TreeEntry,
-} from "@skill-commons/core";
+} from "@skilet/core";
 
 declare const VERSION: string;
 
-const HELP = `skc — share and try Claude skills through a commons repo
+const HELP = `skilet — share and try Claude skills through a commons repo
 
-  skc follow <owner/repo>        add a commons repo (first one is the default)
-  skc unfollow <owner/repo>
-  skc repos                      list followed repos
+  skilet follow <owner/repo>        add a commons repo (first one is the default)
+  skilet unfollow <owner/repo>
+  skilet repos                      list followed repos
 
-  skc list [--org|--community]   skills in the commons
-  skc search <words>
-  skc show <id>
+  skilet list [--org|--community]   skills in the commons
+  skilet search <words>
+  skilet show <id>
 
-  skc try <id> [--project]       install a skill for you (or this project)
-  skc remove <name> [--project]
-  skc installed                  skills installed here and for you
-  skc update                     refresh installed commons skills
+  skilet try <id> [--project]       install a skill for you (or this project)
+  skilet remove <name> [--project]
+  skilet installed                  skills installed here and for you
+  skilet update                     refresh installed commons skills
 
-  skc publish <folder>           open a PR adding your skill
-  skc vote <id> | skc unvote <id>
+  skilet publish <folder>           open a PR adding your skill
+  skilet vote <id> | skilet unvote <id>
 
-  skc set save <name> [--user]   save this project's commons skills as a set
-  skc set apply <name> [--replace] [--user]
-  skc set list | skc set rm <name>
+  skilet set save <name> [--user]   save this project's commons skills as a set
+  skilet set apply <name> [--replace] [--user]
+  skilet set list | skilet set rm <name>
 
 Options: --repo <owner/repo>, --json, --force
 Auth: GITHUB_TOKEN, GH_TOKEN or \`gh auth token\`.`;
@@ -90,7 +90,7 @@ function gh(): GitHub {
 async function repos(): Promise<string[]> {
   if (opts.repo) return [repoString(parseRepo(opts.repo))];
   const cfg = await loadUserConfig();
-  if (!cfg.repos.length) throw new UsageError("follow a commons repo first: skc follow <owner/repo>");
+  if (!cfg.repos.length) throw new UsageError("follow a commons repo first: skilet follow <owner/repo>");
   return cfg.repos;
 }
 
@@ -177,7 +177,7 @@ function out(json: unknown, text: () => void) {
 // ---- commands ----
 
 async function follow(arg?: string) {
-  if (!arg) throw new UsageError("skc follow <owner/repo>");
+  if (!arg) throw new UsageError("skilet follow <owner/repo>");
   const r = parseRepo(arg);
   const { catalog } = await loadCatalog(gh(), r);
   const cfg = await loadUserConfig();
@@ -188,7 +188,7 @@ async function follow(arg?: string) {
 }
 
 async function unfollow(arg?: string) {
-  if (!arg) throw new UsageError("skc unfollow <owner/repo>");
+  if (!arg) throw new UsageError("skilet unfollow <owner/repo>");
   const cfg = await loadUserConfig();
   const name = repoString(parseRepo(arg));
   cfg.repos = cfg.repos.filter((r) => r !== name);
@@ -218,7 +218,7 @@ async function list(query?: string) {
 }
 
 async function show(arg?: string) {
-  if (!arg) throw new UsageError("skc show <id>");
+  if (!arg) throw new UsageError("skilet show <id>");
   const { cat, entry } = await resolve(arg);
   await refreshVotes(cat);
   const md = await gh().getText(cat.repo, `${entry.path}/SKILL.md`, cat.ref);
@@ -231,16 +231,16 @@ async function show(arg?: string) {
 }
 
 async function tryCmd(arg?: string) {
-  if (!arg) throw new UsageError("skc try <id> [--project]");
+  if (!arg) throw new UsageError("skilet try <id> [--project]");
   const { cat, entry } = await resolve(arg);
   const { sha, files } = await downloadSkill(gh(), cat.repo, cat.ref, entry);
   const dir = await installSkill(scope(), entry.name, files, { repo: repoString(cat.repo), id: entry.id, sha }, { force: opts.force });
   console.log(`Installed ${entry.id} → ${dir}`);
-  if (entry.tier === "community" && entry.discussion) console.log(`Like it? skc vote ${entry.id}`);
+  if (entry.tier === "community" && entry.discussion) console.log(`Like it? skilet vote ${entry.id}`);
 }
 
 async function remove(arg?: string) {
-  if (!arg) throw new UsageError("skc remove <name> [--project]");
+  if (!arg) throw new UsageError("skilet remove <name> [--project]");
   const name = arg.includes("/") ? arg.split("/").pop()! : arg;
   const ok = await removeSkill(scope(), name, { force: opts.force });
   if (!ok) throw new UsageError(`no ${scope()} skill "${name}"`);
@@ -297,7 +297,7 @@ async function update() {
 }
 
 async function publish(arg?: string) {
-  if (!arg) throw new UsageError("skc publish <folder>");
+  if (!arg) throw new UsageError("skilet publish <folder>");
   const name = (await repos())[0];
   const repo = parseRepo(name);
   const g = gh();
@@ -317,7 +317,7 @@ async function publish(arg?: string) {
 }
 
 async function vote(arg: string | undefined, on: boolean) {
-  if (!arg) throw new UsageError(`skc ${on ? "vote" : "unvote"} <id>`);
+  if (!arg) throw new UsageError(`skilet ${on ? "vote" : "unvote"} <id>`);
   const { cat, entry } = await resolve(arg);
   if (entry.tier === "org") throw new UsageError(`${entry.id} is already an org skill`);
   if (!entry.discussion) throw new UsageError(`${entry.id} has no discussion yet; try again after the next index run`);
@@ -337,7 +337,7 @@ async function setCmd(sub?: string, name?: string) {
       for (const n of names) console.log(`${pad(n, 20)}${cfg.sets[n].map((i) => i.id).join(", ")}`);
     });
   }
-  if (!name || !SET_NAME.test(name)) throw new UsageError(`skc set ${sub} <name>`);
+  if (!name || !SET_NAME.test(name)) throw new UsageError(`skilet set ${sub} <name>`);
   if (sub === "save") {
     const items: SetItem[] = (await listInstalled(from)).flatMap((s) => (s.provenance ? [{ repo: s.provenance.repo, id: s.provenance.id }] : []));
     if (!items.length) throw new UsageError(`no commons skills installed (${from}) to save`);
@@ -378,7 +378,7 @@ async function setCmd(sub?: string, name?: string) {
     }
     return;
   }
-  throw new UsageError(`unknown: skc set ${sub}`);
+  throw new UsageError(`unknown: skilet set ${sub}`);
 }
 
 async function main() {

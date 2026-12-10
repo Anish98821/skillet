@@ -1,5 +1,5 @@
 {
-  "name": "@skill-commons/core",
+  "name": "@skilet/core",
   "version": "0.1.0",
   "private": true,
   "type": "module",

@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: Anish98821/skill-commons@v0
+      - uses: Anish98821/skilet@v0
         with:
           command: check
 
@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: Anish98821/skill-commons@v0
+      - uses: Anish98821/skilet@v0
         with:
           command: index
 
@@ -51,7 +51,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: Anish98821/skill-commons@v0
+      - uses: Anish98821/skilet@v0
         with:
           command: promote
           skill: ${{ inputs.skill }}

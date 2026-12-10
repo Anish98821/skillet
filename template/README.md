@@ -1,4 +1,4 @@
-# Skill Commons
+# Skilet
 
 Claude skills shared by the team. Anyone can publish one; the ones people vote for become org skills.
 
@@ -9,10 +9,10 @@ Claude skills shared by the team. Anyone can publish one; the ones people vote f
 ## Use it
 
 ```bash
-npm i -g @anish98821/skill-commons
-skc follow OWNER/REPO
-skc list
-skc try anish/report-gen
+npm i -g skilet
+skilet follow OWNER/REPO
+skilet list
+skilet try anish/report-gen
 ```
 
 Or in Claude Code:
@@ -25,7 +25,7 @@ Or in Claude Code:
 ## Publish
 
 ```bash
-skc publish ~/.claude/skills/my-skill
+skilet publish ~/.claude/skills/my-skill
 ```
 
 This opens a pull request adding `skills/<your-login>/my-skill/`. It merges itself once the check passes. Each skill gets a discussion in **Discussions → Show and tell**; an upvote there is a vote.

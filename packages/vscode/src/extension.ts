@@ -25,7 +25,7 @@ import {
   type RemoteCatalog,
   type Scope,
   type SetItem,
-} from "@skill-commons/core";
+} from "@skilet/core";
 
 // ---- GitHub session ----
 
@@ -61,7 +61,7 @@ async function loadInstalled() {
 
 async function loadCatalogs() {
   const cfg = await loadUserConfig();
-  await vscode.commands.executeCommand("setContext", "skillCommons.noRepos", cfg.repos.length === 0);
+  await vscode.commands.executeCommand("setContext", "skilet.noRepos", cfg.repos.length === 0);
   if (!cfg.repos.length) {
     catalogs = [];
     return;
@@ -154,7 +154,7 @@ class CatalogTree implements vscode.TreeDataProvider<CatalogNode> {
     item.tooltip = new vscode.MarkdownString(`**${entry.id}**\n\n${entry.description}`);
     item.iconPath = new vscode.ThemeIcon(isInstalled ? "pass-filled" : entry.candidate ? "star-full" : "symbol-event");
     item.contextValue = ["skill", entry.tier, mine && "voted", isInstalled && "installed"].filter(Boolean).join(" ");
-    item.command = { command: "skillCommons.show", title: "Open", arguments: [node] };
+    item.command = { command: "skilet.show", title: "Open", arguments: [node] };
     return item;
   }
 }
@@ -194,7 +194,7 @@ class InstalledTree implements vscode.TreeDataProvider<InstalledNode> {
 
 // ---- SKILL.md preview ----
 
-const SCHEME = "skill-commons";
+const SCHEME = "skilet";
 
 class SkillDocs implements vscode.TextDocumentContentProvider {
   async provideTextDocumentContent(uri: vscode.Uri): Promise<string> {
@@ -209,7 +209,7 @@ class SkillDocs implements vscode.TextDocumentContentProvider {
 
 async function withProgress<T>(title: string, fn: () => Promise<T>): Promise<T | undefined> {
   try {
-    return await vscode.window.withProgress({ location: { viewId: "skillCommons.catalog" }, title }, fn);
+    return await vscode.window.withProgress({ location: { viewId: "skilet.catalog" }, title }, fn);
   } catch (e) {
     vscode.window.showErrorMessage((e as Error).message);
     return undefined;
@@ -399,13 +399,13 @@ export async function activate(ctx: vscode.ExtensionContext) {
   const reg = (id: string, fn: (...a: any[]) => unknown) => ctx.subscriptions.push(vscode.commands.registerCommand(id, fn));
 
   ctx.subscriptions.push(
-    vscode.window.createTreeView("skillCommons.catalog", { treeDataProvider: catalogTree }),
-    vscode.window.createTreeView("skillCommons.installed", { treeDataProvider: installedTree }),
+    vscode.window.createTreeView("skilet.catalog", { treeDataProvider: catalogTree }),
+    vscode.window.createTreeView("skilet.installed", { treeDataProvider: installedTree }),
     vscode.workspace.registerTextDocumentContentProvider(SCHEME, new SkillDocs()),
   );
 
-  reg("skillCommons.refresh", reloadAll);
-  reg("skillCommons.follow", async () => {
+  reg("skilet.refresh", reloadAll);
+  reg("skilet.follow", async () => {
     const v = await vscode.window.showInputBox({ prompt: "Commons repo", placeHolder: "owner/repo" });
     if (!v) return;
     const ok = await withProgress("Following", async () => {
@@ -418,7 +418,7 @@ export async function activate(ctx: vscode.ExtensionContext) {
     });
     if (ok) await reloadAll();
   });
-  reg("skillCommons.unfollow", async () => {
+  reg("skilet.unfollow", async () => {
     const cfg = await loadUserConfig();
     const pick = await vscode.window.showQuickPick(cfg.repos, { placeHolder: "Unfollow" });
     if (!pick) return;
@@ -426,7 +426,7 @@ export async function activate(ctx: vscode.ExtensionContext) {
     await saveUserConfig(cfg);
     await reloadAll();
   });
-  reg("skillCommons.show", async (node?: CatalogNode) => {
+  reg("skilet.show", async (node?: CatalogNode) => {
     const s = await pickSkill(node);
     if (!s) return;
     const uri = vscode.Uri.from({
@@ -438,9 +438,9 @@ export async function activate(ctx: vscode.ExtensionContext) {
     await vscode.languages.setTextDocumentLanguage(doc, "markdown");
     await vscode.window.showTextDocument(doc, { preview: true });
   });
-  reg("skillCommons.try", (n?: CatalogNode) => tryIt(n, "user"));
-  reg("skillCommons.tryProject", (n?: CatalogNode) => tryIt(n, "project"));
-  reg("skillCommons.remove", async (n?: InstalledNode) => {
+  reg("skilet.try", (n?: CatalogNode) => tryIt(n, "user"));
+  reg("skilet.tryProject", (n?: CatalogNode) => tryIt(n, "project"));
+  reg("skilet.remove", async (n?: InstalledNode) => {
     if (n?.kind !== "installed") return;
     const s = n.skill;
     try {
@@ -450,16 +450,16 @@ export async function activate(ctx: vscode.ExtensionContext) {
     }
     await reloadInstalled();
   });
-  reg("skillCommons.vote", (n?: CatalogNode) => vote(n, true));
-  reg("skillCommons.unvote", (n?: CatalogNode) => vote(n, false));
-  reg("skillCommons.discussion", async (n?: CatalogNode) => {
+  reg("skilet.vote", (n?: CatalogNode) => vote(n, true));
+  reg("skilet.unvote", (n?: CatalogNode) => vote(n, false));
+  reg("skilet.discussion", async (n?: CatalogNode) => {
     const s = await pickSkill(n);
     if (s?.entry.discussion) vscode.env.openExternal(vscode.Uri.parse(s.entry.discussion.url));
   });
-  reg("skillCommons.publish", publish);
-  reg("skillCommons.update", update);
-  reg("skillCommons.saveSet", saveSet);
-  reg("skillCommons.applySet", applySet);
+  reg("skilet.publish", publish);
+  reg("skilet.update", update);
+  reg("skilet.saveSet", saveSet);
+  reg("skilet.applySet", applySet);
 
   // Keep the installed view in step with the skills folders.
   const patterns = [new vscode.RelativePattern(vscode.Uri.file(skillsRoot("user")), "*/SKILL.md")];
@@ -479,7 +479,7 @@ export async function activate(ctx: vscode.ExtensionContext) {
   ctx.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(reloadInstalled));
 
   const cfg = await loadUserConfig();
-  await vscode.commands.executeCommand("setContext", "skillCommons.noRepos", cfg.repos.length === 0);
+  await vscode.commands.executeCommand("setContext", "skilet.noRepos", cfg.repos.length === 0);
   await loadInstalled();
   installedTree.refresh();
   // Ask for GitHub only once there is something to load.

@@ -1,16 +1,16 @@
 {
-  "name": "@anish98821/skill-commons",
+  "name": "skilet",
   "version": "0.1.0",
   "description": "Share, try and vote on Claude skills through a GitHub commons repo",
   "license": "MIT",
   "type": "module",
-  "bin": { "skc": "dist/skc.cjs" },
+  "bin": { "skilet": "dist/skilet.cjs" },
   "files": ["dist"],
   "engines": { "node": ">=20" },
   "scripts": {
     "build": "node build.mjs"
   },
   "devDependencies": {
-    "@skill-commons/core": "workspace:*"
+    "@skilet/core": "workspace:*"
   }
 }

@@ -15,7 +15,7 @@ export interface UserConfig {
 }
 
 export function userConfigPath(): string {
-  return join(process.env.SKILL_COMMONS_HOME ?? join(homedir(), ".skill-commons"), "config.json");
+  return join(process.env.SKILET_HOME ?? join(homedir(), ".skilet"), "config.json");
 }
 
 export async function loadUserConfig(): Promise<UserConfig> {

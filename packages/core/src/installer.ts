@@ -6,7 +6,7 @@ import { parseSkillMd } from "./frontmatter.js";
 import type { SkillFile } from "./remote.js";
 
 /** File written into each installed skill folder so we know where it came from. */
-export const PROVENANCE_FILE = ".skill-commons.json";
+export const PROVENANCE_FILE = ".skilet.json";
 
 export type Scope = "user" | "project";
 
@@ -73,7 +73,7 @@ export async function installSkill(
   const dir = join(root, name);
   if (existsSync(dir) && !opts.force) {
     const existing = await readProvenance(dir);
-    if (!existing) throw new InstallConflict(`${dir} already exists and was not installed by skill-commons`);
+    if (!existing) throw new InstallConflict(`${dir} already exists and was not installed by skilet`);
     if (existing.id !== prov.id || existing.repo !== prov.repo) {
       throw new InstallConflict(`${dir} holds ${existing.id} from ${existing.repo}`);
     }
@@ -95,12 +95,12 @@ export async function installSkill(
   return dir;
 }
 
-/** Remove an installed skill. Only removes folders skill-commons installed, unless `force`. */
+/** Remove an installed skill. Only removes folders skilet installed, unless `force`. */
 export async function removeSkill(scope: Scope, name: string, opts: { projectDir?: string; force?: boolean } = {}): Promise<boolean> {
   const dir = join(skillsRoot(scope, opts.projectDir), name);
   if (!existsSync(dir)) return false;
   if (!opts.force && !(await readProvenance(dir))) {
-    throw new InstallConflict(`${dir} was not installed by skill-commons; pass force to remove it anyway`);
+    throw new InstallConflict(`${dir} was not installed by skilet; pass force to remove it anyway`);
   }
   await rm(dir, { recursive: true, force: true });
   return true;

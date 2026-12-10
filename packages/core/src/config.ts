@@ -4,7 +4,7 @@ export const CONFIG_FILE = "commons.json";
 
 export const DEFAULT_CONFIG: CommonsConfig = {
   name: "commons",
-  displayName: "Skill Commons",
+  displayName: "Skilet",
   description: "Claude skills shared by the team",
   maintainers: [],
   promotion: { minVotes: 5 },

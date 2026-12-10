@@ -7364,7 +7364,7 @@ var import_node_path = require("node:path");
 var CONFIG_FILE = "commons.json";
 var DEFAULT_CONFIG = {
   name: "commons",
-  displayName: "Skill Commons",
+  displayName: "Skilet",
   description: "Claude skills shared by the team",
   maintainers: [],
   promotion: { minVotes: 5 },
@@ -7647,8 +7647,8 @@ var GitHubError = class extends Error {
     this.status = status;
   }
 };
-var discussionMarker = (id) => `<!-- skill-commons:id=${id} -->`;
-var MARKER = /<!-- skill-commons:id=([^ ]+) -->/;
+var discussionMarker = (id) => `<!-- skilet:id=${id} -->`;
+var MARKER = /<!-- skilet:id=([^ ]+) -->/;
 var markerId = (body) => MARKER.exec(body)?.[1] ?? null;
 var GitHub = class {
   constructor(token, opts = {}) {
@@ -7663,7 +7663,7 @@ var GitHub = class {
       accept,
       authorization: `Bearer ${this.token}`,
       "x-github-api-version": "2022-11-28",
-      "user-agent": "skill-commons"
+      "user-agent": "skilet"
     };
   }
   async rest(method, path, body) {
@@ -7831,7 +7831,7 @@ async function scanWorkspace(cfg) {
   const files = paths.filter((p) => (0, import_node_fs.existsSync)((0, import_node_path.join)(workspace, p))).map((p) => ({ path: p, size: (0, import_node_fs.statSync)((0, import_node_path.join)(workspace, p)).size }));
   return scanRepo(files, async (p) => (0, import_node_fs.readFileSync)((0, import_node_path.join)(workspace, p), "utf8"), cfg);
 }
-var CHECK_MARKER = "<!-- skill-commons:check -->";
+var CHECK_MARKER = "<!-- skilet:check -->";
 async function upsertComment(gh, repo, issue, body) {
   const comments = await gh.rest("GET", `/repos/${repo.owner}/${repo.repo}/issues/${issue}/comments?per_page=100`);
   const mine = comments.find((c) => c.body?.includes(CHECK_MARKER));
@@ -7904,7 +7904,7 @@ ${formatProblems(result.problems)}`;
   }
 }
 function discussionBody(s, cfg, repo) {
-  const install = s.tier === "org" ? `/plugin install org@${cfg.name}` : `skc try ${s.id}
+  const install = s.tier === "org" ? `/plugin install org@${cfg.name}` : `skilet try ${s.id}
 # or, in Claude Code:
 /plugin install ${s.author}--${s.name}@${cfg.name}`;
   return [
@@ -7961,7 +7961,7 @@ async function syncDiscussions(gh, repo, cfg, skills) {
   }
   return votes;
 }
-var PROMO_LABEL = "skill-commons";
+var PROMO_LABEL = "skilet";
 var PROMO_TITLE = "Promotion candidates";
 async function updatePromotionIssue(gh, repo, catalog) {
   const p = `/repos/${repo.owner}/${repo.repo}`;
@@ -8076,7 +8076,7 @@ async function main() {
   const gh = new GitHub(token, { apiUrl: process.env.GITHUB_API_URL });
   const cfg = loadConfig();
   const command = input("command") || (event().pull_request ? "check" : "index");
-  log(`skill-commons ${command} on ${repo.owner}/${repo.repo}`);
+  log(`skilet ${command} on ${repo.owner}/${repo.repo}`);
   if (command === "check") return check(gh, repo, cfg);
   if (command === "index") return index(gh, repo, cfg);
   if (command === "promote") return promote(gh, repo, cfg);

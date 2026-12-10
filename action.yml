@@ -1,6 +1,6 @@
-name: Skill Commons
-description: Check, index and promote skills in a skill commons repo
-author: skill-commons
+name: Skilet
+description: Check, index and promote skills in a skilet commons repo
+author: skilet
 branding:
   icon: book-open
   color: purple

@@ -22,7 +22,7 @@ import {
   scanRepo,
   searchSkills,
   type RepoFile,
-} from "@skill-commons/core";
+} from "@skilet/core";
 
 const md = (name: string, description = `Does ${name} things`) => `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n`;
 
@@ -165,8 +165,8 @@ describe("installer and local skills", () => {
   let project: string;
   const prev = process.env.CLAUDE_CONFIG_DIR;
   beforeEach(async () => {
-    home = await mkdtemp(join(tmpdir(), "skc-home-"));
-    project = await mkdtemp(join(tmpdir(), "skc-proj-"));
+    home = await mkdtemp(join(tmpdir(), "skilet-home-"));
+    project = await mkdtemp(join(tmpdir(), "skilet-proj-"));
     process.env.CLAUDE_CONFIG_DIR = home;
   });
   afterEach(async () => {
@@ -213,7 +213,7 @@ describe("installer and local skills", () => {
     await mkdir(join(dir, "scripts"), { recursive: true });
     await writeFile(join(dir, "SKILL.md"), md("tidy"));
     await writeFile(join(dir, "scripts/run.sh"), "echo");
-    await writeFile(join(dir, ".skill-commons.json"), "{}");
+    await writeFile(join(dir, ".skilet.json"), "{}");
     const s = await readLocalSkill(dir, cfg);
     expect(s.files.map((f) => f.rel)).toEqual(["SKILL.md", "scripts/run.sh"]);
     const plan = publishPlan(s, "anish", ["skills/anish/tidy/old.md", "skills/anish/tidy/SKILL.md", "skills/anish/tidyx/SKILL.md"]);

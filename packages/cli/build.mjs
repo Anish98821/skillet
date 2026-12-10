@@ -8,7 +8,7 @@ await build({
   platform: "node",
   target: "node20",
   format: "cjs",
-  outfile: "dist/skc.cjs",
+  outfile: "dist/skilet.cjs",
   banner: { js: "#!/usr/bin/env node" },
   define: { VERSION: JSON.stringify(version) },
   legalComments: "none",

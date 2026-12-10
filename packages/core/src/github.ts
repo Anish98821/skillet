@@ -43,8 +43,8 @@ export interface NewFile {
 type FetchLike = typeof fetch;
 
 /** Marker that ties a discussion to a skill id. */
-export const discussionMarker = (id: string) => `<!-- skill-commons:id=${id} -->`;
-const MARKER = /<!-- skill-commons:id=([^ ]+) -->/;
+export const discussionMarker = (id: string) => `<!-- skilet:id=${id} -->`;
+const MARKER = /<!-- skilet:id=([^ ]+) -->/;
 export const markerId = (body: string) => MARKER.exec(body)?.[1] ?? null;
 
 /** Minimal GitHub REST + GraphQL client on top of fetch. */
@@ -62,7 +62,7 @@ export class GitHub {
       accept,
       authorization: `Bearer ${this.token}`,
       "x-github-api-version": "2022-11-28",
-      "user-agent": "skill-commons",
+      "user-agent": "skilet",
     };
   }
 

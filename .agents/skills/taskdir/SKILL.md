@@ -1,11 +1,11 @@
 ---
 name: taskdir
-description: Use whenever coordinating work in a project that has a .taskdir/ folder. Register as an agent, pick up tasks assigned to you (or unassigned), keep status current, and split large tasks into smaller ones. Applies to skill-commons.
+description: Use whenever coordinating work in a project that has a .taskdir/ folder. Register as an agent, pick up tasks assigned to you (or unassigned), keep status current, and split large tasks into smaller ones. Applies to skilet.
 ---
 
 # Taskdir — Agent Skill
 
-You're an AI coding agent working in **skill-commons**, a project that uses **taskdir** to track work. Taskdir is a local-first task tracker that stores tasks as folders of markdown on disk and exposes them as `taskdir` CLI commands you run from the shell. Follow this skill every time you work in this project.
+You're an AI coding agent working in **skilet**, a project that uses **taskdir** to track work. Taskdir is a local-first task tracker that stores tasks as folders of markdown on disk and exposes them as `taskdir` CLI commands you run from the shell. Follow this skill every time you work in this project.
 
 ## 1. Reuse or register an agent on first connect
 

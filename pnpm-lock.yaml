@@ -23,13 +23,13 @@ importers:
 
   packages/action:
     dependencies:
-      '@skill-commons/core':
+      '@skilet/core':
         specifier: workspace:*
         version: link:../core
 
   packages/cli:
     devDependencies:
-      '@skill-commons/core':
+      '@skilet/core':
         specifier: workspace:*
         version: link:../core
 
@@ -41,7 +41,7 @@ importers:
 
   packages/vscode:
     devDependencies:
-      '@skill-commons/core':
+      '@skilet/core':
         specifier: workspace:*
         version: link:../core
       '@types/vscode':

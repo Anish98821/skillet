@@ -24,7 +24,7 @@ import {
   type RepoRef,
   type SkillRecord,
   type VoteMap,
-} from "@skill-commons/core";
+} from "@skilet/core";
 
 // ---- runner plumbing ----
 
@@ -63,7 +63,7 @@ async function scanWorkspace(cfg: CommonsConfig) {
 
 // ---- check: pull requests ----
 
-const CHECK_MARKER = "<!-- skill-commons:check -->";
+const CHECK_MARKER = "<!-- skilet:check -->";
 
 async function upsertComment(gh: GitHub, repo: RepoRef, issue: number, body: string | null) {
   const comments = await gh.rest<{ id: number; body: string }[]>("GET", `/repos/${repo.owner}/${repo.repo}/issues/${issue}/comments?per_page=100`);
@@ -144,7 +144,7 @@ function discussionBody(s: SkillRecord, cfg: CommonsConfig, repo: RepoRef): stri
   const install =
     s.tier === "org"
       ? `/plugin install org@${cfg.name}`
-      : `skc try ${s.id}\n# or, in Claude Code:\n/plugin install ${s.author}--${s.name}@${cfg.name}`;
+      : `skilet try ${s.id}\n# or, in Claude Code:\n/plugin install ${s.author}--${s.name}@${cfg.name}`;
   return [
     `> ${s.description}`,
     "",
@@ -202,7 +202,7 @@ async function syncDiscussions(gh: GitHub, repo: RepoRef, cfg: CommonsConfig, sk
   return votes;
 }
 
-const PROMO_LABEL = "skill-commons";
+const PROMO_LABEL = "skilet";
 const PROMO_TITLE = "Promotion candidates";
 
 async function updatePromotionIssue(gh: GitHub, repo: RepoRef, catalog: Catalog) {
@@ -331,7 +331,7 @@ async function main() {
   const gh = new GitHub(token, { apiUrl: process.env.GITHUB_API_URL });
   const cfg = loadConfig();
   const command = input("command") || (event().pull_request ? "check" : "index");
-  log(`skill-commons ${command} on ${repo.owner}/${repo.repo}`);
+  log(`skilet ${command} on ${repo.owner}/${repo.repo}`);
   if (command === "check") return check(gh, repo, cfg);
   if (command === "index") return index(gh, repo, cfg);
   if (command === "promote") return promote(gh, repo, cfg);
