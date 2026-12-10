@@ -1,0 +1,5 @@
+.taskdir/
+node_modules/
+dist/
+*.vsix
+coverage/
