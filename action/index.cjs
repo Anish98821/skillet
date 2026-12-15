@@ -8356,7 +8356,7 @@ async function guard(gh, repo) {
   if (!before || /^0+$/.test(before)) return log("no previous commit to compare with");
   let cfgText = null;
   try {
-    cfgText = git("show", `${before}:${CONFIG_FILE}`);
+    cfgText = (0, import_node_child_process.execFileSync)("git", ["show", `${before}:${CONFIG_FILE}`], { cwd: workspace, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   } catch {
   }
   const cfg = parseConfig(cfgText);

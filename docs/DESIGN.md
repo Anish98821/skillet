@@ -1,6 +1,6 @@
 # Skillet: design (v2)
 
-Agreed 2026-12-15. Replaces the v1 model (personal repos, following people, promotion PR into `org/`).
+Agreed 2026-12-15. Built the same day on branch `v2`. Replaces the v1 model (personal repos, following people, promotion PR into `org/`). Where the build differs from the first draft, this doc now describes what was built. Those changes are listed under "Changed while building" at the end.
 
 ## The idea
 
@@ -65,15 +65,13 @@ A project gets every `org/` skill plus its own `projects/<id>/` skills. If both 
 
 ## In a product repo
 
-A `.skillet` file at the root holds the project id and gets committed:
+A `.skillet` file at the root holds the project id and the org repo, and gets committed:
 
 ```json
-{ "project": "payments-api" }
+{ "repo": "acme/skills", "project": "payments-api" }
 ```
 
-The org repo URL lives in the user config (`~/.skillet/config.json`). It's set by the first `skillet init`, so one person can use skillet for several orgs.
-
-Skills install into `.claude/skills/` in the project. `init` adds that folder to `.gitignore`, just like `node_modules`. A lockfile at `.claude/skills/.skillet-lock.json` (also ignored) records the commit each skill came from and which ones you've opted out of.
+Skills install into `.claude/skills/` in the project and are git-ignored, like `node_modules`. Skillet writes its own block into `.claude/skills/.gitignore` rather than the root `.gitignore`. That way skills the repo commits itself stay tracked, and adding a skill never changes a committed file. A lockfile at `.claude/skills/.skillet-lock.json` (also ignored) records each skill's folder sha and answers hash, what you're trying, and what you've opted out of.
 
 ## Commands
 
@@ -84,7 +82,7 @@ Skills install into `.claude/skills/` in the project. `init` adds that folder to
 | `skillet list`                | Skills for this project by stage, with vote counts, showing which are installed. |
 | `skillet try <skill>`         | Installs a proposal skill (template questions included). `skillet try --remove <skill>` removes it. |
 | `skillet vote <skill>`        | Adds your 👍 to the skill's discussion. `--remove` takes it back. |
-| `skillet propose <path>`      | Opens a PR that adds a new skill under `proposal/` (org or project) and creates its discussion. Checks `form.json` against the placeholders. |
+| `skillet propose <path>`      | Opens a PR that adds a new skill under `proposal/` (org or project), with you as `metadata.author`. Checks `form.json` against the placeholders first. |
 | `skillet contribute <skill>`  | Opens a PR against an existing skill from your local edits. |
 | `skillet promote <skill> <stage>` | Admin only. Opens a PR that moves the folder up (or down) a stage. |
 | `skillet config <skill>`      | Asks the template questions again. |
@@ -99,7 +97,7 @@ Later: usage hooks (`try` reports which skills actually get used), notifications
 Most of the time, an agent runs skillet for the user, not the user at a terminal. So the CLI must never wait on a prompt an agent can't answer, and template questions have to reach the person.
 
 **The CLI never blocks:**
-- With no TTY, or with `--json`, skillet never prompts. If a command needs template answers, it installs everything that doesn't need them, then exits with code **3** ("needs input") and prints the open questions as JSON:
+- With no TTY, or with `--json`, skillet never prompts. If a command needs template answers, it installs everything that doesn't need them, then exits with code **3** ("needs input") and prints the open questions (as JSON with `--json`):
   ```json
   { "status": "needs_input",
     "questions": [
@@ -123,8 +121,8 @@ Most of the time, an agent runs skillet for the user, not the user at a terminal
 
 ## Votes
 
-- Each skill has one GitHub Discussion in the org repo, created by `propose`. Discussions work on private repos on every plan.
-- A vote is a 👍 reaction. Reactions show who reacted, so the Action counts only org members and skips the skill's author.
+- Each skill has one GitHub Discussion in the org repo. The `index` run creates it once the skill is merged, so a rejected PR leaves no orphan thread. Discussions work on private repos on every plan.
+- A vote is a 👍 reaction. Reactions show who reacted, so the Action skips the skill's author (`metadata.author`) and whoever opened the thread. On a public repo it counts only collaborators; on a private one, everyone who can react already has access.
 - The thread stays with the skill through every stage.
 - The Action writes the totals into the generated catalog (`catalog.json`), so `list` needs no extra API calls.
 - Votes are a signal for admins. Nothing promotes automatically. `skillet.json` sets the count at which `list` marks a skill "ready to promote".
@@ -144,3 +142,15 @@ Most of the time, an agent runs skillet for the user, not the user at a terminal
 ## Name
 
 **Skillet** (double l, decided 2026-12-15). The npm package is **`skilletcli`** (`npm i -g skilletcli`), because plain `skillet` is an unrelated package. The command is `skillet`. The VS Code extension id will be `anish98821.skillet`. The GitHub users `skillet` and `skillet-dev` are taken, which only matters if the repo moves to its own org. The rename happens as part of the v2 rework.
+
+## Changed while building (2026-12-15)
+
+- **`.skillet` holds the repo as well as the project.** A new joiner needs no setup beyond `skillet init`, and one person can work with several orgs. There's no user config file any more.
+- **The gitignore block lives in `.claude/skills/.gitignore`**, not the root `.gitignore`, so the repo's own committed skills are untouched.
+- **Discussions are opened by `index` after merge**, not by `propose`, so closed PRs don't leave threads behind. The author is known from `metadata.author`, which `propose` stamps into SKILL.md.
+- **The default vote category is "Show and tell"**, which every repo has. GitHub's API can't create categories, so a custom "Skills" category would be a manual step.
+- **New commands:** `show` and `source` (download a template to edit, since `contribute` must never send a filled-in copy). `opt-in` undoes `opt-out`.
+- **The guard reverts whole commits.** A commit that touches a protected path and an unprotected one is reverted entirely, and the issue it opens lists the commit. It reads admins from the commit before the push, so a push can't make its own author an admin. The `check` step likewise reads rules from the PR's base branch.
+- **The Claude Code plugin marketplace file is gone.** Plugins can't fill in per-person templates, so installs go through the CLI only.
+- **The VS Code extension** is parked at `legacy/vscode-v1/` until it's rebuilt on the CLI.
+- **Exit code 4** is `confirm_required`, and exit 2 is `usage`.

@@ -333,7 +333,7 @@ async function guard(gh: GitHub, repo: RepoRef) {
   // Admins come from before the push, so a push can't make its own author an admin.
   let cfgText: string | null = null;
   try {
-    cfgText = git("show", `${before}:${CONFIG_FILE}`);
+    cfgText = execFileSync("git", ["show", `${before}:${CONFIG_FILE}`], { cwd: workspace, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   } catch {}
   const cfg = parseConfig(cfgText);
   if (!cfg.guard) return log("guard is off in skillet.json");

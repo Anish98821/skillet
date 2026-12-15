@@ -243,6 +243,16 @@ describe("planSync", () => {
     expect(plan.tried).toEqual(["org/idea"]);
   });
 
+  it("forgets a try once the skill is promoted, so opting out removes it", () => {
+    const lock = emptyLock("a/b", "api");
+    lock.tried = ["org/tidy"];
+    lock.optOut = ["org/tidy"];
+    lock.skills["tidy"] = { id: "org/tidy", stage: "proposal", sha: "s", valuesHash: "h", installedAt: "" };
+    const plan = planSync(skills, "api", lock, {});
+    expect(plan.remove.map((r) => r.id)).toEqual(["org/tidy"]);
+    expect(plan.tried).toEqual([]);
+  });
+
   it("updates when the folder changed, and keeps an old install while waiting on new questions", () => {
     const lock = emptyLock("a/b", "api");
     lock.skills["tidy"] = { id: "org/tidy", stage: "recommended", sha: "old", valuesHash: valuesHash([], {}), installedAt: "" };

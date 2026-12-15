@@ -47,10 +47,11 @@ export function planSync(skills: CatalogEntry[], project: string, lock: Lock, va
   const byId = new Map(skills.map((s) => [s.id, s]));
   const desired = new Map<string, CatalogEntry>();
   for (const e of offered) if (wanted(e, lock)) desired.set(e.name, e);
-  // A tried skill can come from another project; it never displaces one offered here.
+  // A tried proposal can come from another project; it never displaces one offered here.
   for (const id of lock.tried) {
     const e = byId.get(id);
-    if (e && !desired.has(e.name) && !offered.some((o) => o.name === e.name && o.id !== e.id)) desired.set(e.name, e);
+    if (e?.stage !== "proposal" || desired.has(e.name)) continue;
+    if (!offered.some((o) => o.name === e.name && o.id !== e.id)) desired.set(e.name, e);
   }
 
   const plan: SyncPlan = {
@@ -58,7 +59,8 @@ export function planSync(skills: CatalogEntry[], project: string, lock: Lock, va
     remove: [],
     unchanged: [],
     waiting: [],
-    tried: lock.tried.filter((id) => byId.has(id)),
+    // Once a tried skill is promoted it's installed (or opted out) like any other.
+    tried: lock.tried.filter((id) => byId.get(id)?.stage === "proposal"),
     optOut: lock.optOut.filter((id) => byId.has(id)),
   };
 
