@@ -12,9 +12,8 @@
     "types": ["node"],
     "baseUrl": ".",
     "paths": {
-      "@skilet/core": ["packages/core/src/index.ts"]
+      "@skillet/core": ["packages/core/src/index.ts"]
     }
   },
-  "include": ["packages/*/src", "packages/*/test"],
-  "exclude": ["packages/vscode"]
+  "include": ["packages/*/src", "packages/*/test"]
 }
