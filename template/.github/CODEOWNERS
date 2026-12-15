@@ -1,0 +1,8 @@
+# With branch protection ("Require review from Code Owners", GitHub Team/Enterprise or a public repo),
+# only admins can merge changes to these. Replace with your admins or team.
+/org/recommended/ @your-org/skill-admins
+/org/mandated/ @your-org/skill-admins
+/projects/*/recommended/ @your-org/skill-admins
+/projects/*/mandated/ @your-org/skill-admins
+/skillet.json @your-org/skill-admins
+/.github/ @your-org/skill-admins

@@ -1,45 +1,49 @@
-name: Skilet
-description: Check, index and promote skills in a skilet commons repo
-author: skilet
+name: Skillet
+description: Check, index, guard and promote skills in a skillet org skills repo
+author: Anish98821
 branding:
-  icon: book-open
-  color: purple
+  icon: layers
+  color: orange
 inputs:
   command:
-    description: "check (pull requests), index (catalog, marketplace, votes) or promote"
+    description: "check (pull requests), index (catalog and votes), guard (undo unapproved protected changes) or promote"
     required: false
   token:
     description: Token with contents, pull-requests, discussions, issues and actions write
     required: false
     default: ${{ github.token }}
   skill:
-    description: "Skill id to promote, like anish/report-gen"
+    description: "promote: skill id, like org/standup-notes"
     required: false
+  stage:
+    description: "promote: stage to move it to"
+    required: false
+    default: recommended
   auto-merge:
-    description: Merge pull requests that only touch the author's own skills once they pass
+    description: Merge pull requests that only add or edit the author's own proposals once they pass
     required: false
     default: "true"
-  index-workflow:
+  workflow:
     description: Workflow file to dispatch for an index run after an auto-merge
     required: false
-    default: commons.yml
+    default: skillet.yml
   discussions:
-    description: Open a discussion per skill and count its upvotes as votes
+    description: Open a discussion per skill and count its 👍 reactions as votes
     required: false
     default: "true"
-  promotion-issue:
-    description: Keep an issue listing skills with enough votes for promotion
+  ready-issue:
+    description: Keep an issue listing proposals with enough votes to promote
     required: false
     default: "true"
   commit:
-    description: Commit catalog.json and the marketplace file when they change
+    description: Commit catalog.json when it changes
     required: false
     default: "true"
 outputs:
   changed:
     description: Whether index changed the catalog
   self-serve:
-    description: Whether the pull request only touches the author's own skills
+    description: Whether the pull request only adds or edits the author's own proposals
   merged:
     description: Whether check merged the pull request
 runs:

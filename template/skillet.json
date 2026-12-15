@@ -1,0 +1,6 @@
+{
+  "name": "Acme skills",
+  "admins": ["your-github-login"],
+  "votes": { "ready": 5, "category": "Show and tell" },
+  "guard": true
+}

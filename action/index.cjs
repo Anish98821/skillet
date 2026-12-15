@@ -2070,7 +2070,7 @@ var require_YAMLMap = __commonJS({
         } else
           _pair = new Pair.Pair(pair.key, pair.value);
         const prev = findPair(this.items, _pair.key);
-        const sortEntries = this.schema?.sortMapEntries;
+        const sortEntries2 = this.schema?.sortMapEntries;
         if (prev) {
           if (!overwrite)
             throw new Error(`Key ${_pair.key} already set`);
@@ -2078,8 +2078,8 @@ var require_YAMLMap = __commonJS({
             prev.value.value = _pair.value;
           else
             prev.value = _pair.value;
-        } else if (sortEntries) {
-          const i = this.items.findIndex((item) => sortEntries(_pair, item) < 0);
+        } else if (sortEntries2) {
+          const i = this.items.findIndex((item) => sortEntries2(_pair, item) < 0);
           if (i === -1)
             this.items.push(_pair);
           else
@@ -7236,7 +7236,7 @@ var require_public_api = __commonJS({
         return docs;
       return Object.assign([], { empty: true }, composer$1.streamInfo());
     }
-    function parseDocument(source, options = {}) {
+    function parseDocument2(source, options = {}) {
       const { lineCounter: lineCounter2, prettyErrors } = parseOptions(options);
       const parser$1 = new parser.Parser(lineCounter2?.addNewLine);
       const composer$1 = new composer.Composer(options);
@@ -7262,7 +7262,7 @@ var require_public_api = __commonJS({
       } else if (options === void 0 && reviver && typeof reviver === "object") {
         options = reviver;
       }
-      const doc = parseDocument(src, options);
+      const doc = parseDocument2(src, options);
       if (!doc)
         return null;
       doc.warnings.forEach((warning) => log2.warn(doc.options.logLevel, warning));
@@ -7298,7 +7298,7 @@ var require_public_api = __commonJS({
     }
     exports2.parse = parse;
     exports2.parseAllDocuments = parseAllDocuments;
-    exports2.parseDocument = parseDocument;
+    exports2.parseDocument = parseDocument2;
     exports2.stringify = stringify;
   }
 });
@@ -7358,20 +7358,22 @@ var require_dist = __commonJS({
 // src/main.ts
 var import_node_child_process = require("node:child_process");
 var import_node_fs = require("node:fs");
-var import_node_path = require("node:path");
+var import_node_path3 = require("node:path");
+
+// ../core/src/types.ts
+var STAGES = ["proposal", "recommended", "mandated"];
+var isStage = (s) => STAGES.includes(s);
+var ORG_SCOPE = "org";
 
 // ../core/src/config.ts
-var CONFIG_FILE = "commons.json";
+var CONFIG_FILE = "skillet.json";
 var DEFAULT_CONFIG = {
-  name: "commons",
-  displayName: "Skilet",
-  description: "Claude skills shared by the team",
-  maintainers: [],
-  promotion: { minVotes: 5 },
-  discussions: { category: "Show and tell" },
+  name: "Skillet",
+  admins: [],
+  votes: { ready: 5, category: "Show and tell" },
+  guard: true,
   limits: { maxFilesPerSkill: 50, maxBytesPerSkill: 1024 * 1024 }
 };
-var KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 function parseConfig(text) {
   if (text == null) return structuredClone(DEFAULT_CONFIG);
   let raw;
@@ -7380,22 +7382,23 @@ function parseConfig(text) {
   } catch (e) {
     throw new Error(`${CONFIG_FILE}: invalid JSON (${e.message})`);
   }
+  if (raw == null || typeof raw !== "object" || Array.isArray(raw)) throw new Error(`${CONFIG_FILE}: expected an object`);
   const cfg = {
     ...DEFAULT_CONFIG,
     ...raw,
-    promotion: { ...DEFAULT_CONFIG.promotion, ...raw.promotion },
-    discussions: { ...DEFAULT_CONFIG.discussions, ...raw.discussions },
+    votes: { ...DEFAULT_CONFIG.votes, ...raw.votes },
     limits: { ...DEFAULT_CONFIG.limits, ...raw.limits },
-    maintainers: (raw.maintainers ?? []).map((m) => String(m).toLowerCase())
+    admins: (raw.admins ?? []).map((m) => String(m).toLowerCase()),
+    guard: raw.guard ?? DEFAULT_CONFIG.guard
   };
-  if (!KEBAB.test(cfg.name)) throw new Error(`${CONFIG_FILE}: "name" must be kebab-case, got "${cfg.name}"`);
-  if (!Number.isInteger(cfg.promotion.minVotes) || cfg.promotion.minVotes < 1) {
-    throw new Error(`${CONFIG_FILE}: "promotion.minVotes" must be a positive integer`);
+  if (typeof cfg.name !== "string" || !cfg.name.trim()) throw new Error(`${CONFIG_FILE}: "name" must be a non-empty string`);
+  if (!Number.isInteger(cfg.votes.ready) || cfg.votes.ready < 1) {
+    throw new Error(`${CONFIG_FILE}: "votes.ready" must be a positive integer`);
   }
   return cfg;
 }
-function isMaintainer(cfg, login) {
-  return cfg.maintainers.includes(login.toLowerCase());
+function isAdmin(cfg, login) {
+  return !!login && cfg.admins.includes(login.toLowerCase());
 }
 
 // ../core/src/frontmatter.ts
@@ -7434,161 +7437,285 @@ function checkFrontmatter(fm, folder) {
   else if (desc.length > MAX_DESCRIPTION) out.push(`description is over ${MAX_DESCRIPTION} characters`);
   return out;
 }
+function skillAuthor(fm) {
+  const meta = fm.metadata;
+  if (meta == null || typeof meta !== "object" || Array.isArray(meta)) return null;
+  const a = meta.author;
+  return typeof a === "string" && a.trim() ? a.trim().toLowerCase() : null;
+}
 
-// ../core/src/scan.ts
-var COMMUNITY_DIR = "skills";
+// ../core/src/layout.ts
 var ORG_DIR = "org";
+var PROJECTS_DIR = "projects";
 var SKILL_FILE = "SKILL.md";
-var LOGIN = /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,38}$/i;
+var FORM_FILE = "form.json";
+var KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+var MAX_PROJECT = 64;
+function isProjectId(s) {
+  return KEBAB.test(s) && s.length <= MAX_PROJECT && s !== ORG_SCOPE;
+}
+var WHERE = "skills go in org/<stage>/<skill>/ or projects/<project>/<stage>/<skill>/";
 function locate(path) {
   const parts = path.split("/");
-  if (parts[0] === COMMUNITY_DIR && parts.length >= 4) {
-    return { kind: "community", author: parts[1], skill: parts[2], dir: parts.slice(0, 3).join("/") };
+  if ((parts[0] === ORG_DIR || parts[0] === PROJECTS_DIR) && parts[parts.length - 1] === ".gitkeep" && parts.length <= 4) return { kind: "readme" };
+  if (parts[0] === ORG_DIR) {
+    if (parts.length === 2 && parts[1] === "README.md") return { kind: "readme" };
+    if (!isStage(parts[1] ?? "")) return { kind: "misplaced", message: `"${parts[1]}" is not a stage (proposal, recommended, mandated); ${WHERE}` };
+    if (parts.length < 4) return { kind: "misplaced", message: WHERE };
+    const stage = parts[1];
+    return { kind: "skill", scope: ORG_SCOPE, stage, name: parts[2], dir: parts.slice(0, 3).join("/"), id: `${ORG_SCOPE}/${parts[2]}` };
   }
-  if (parts[0] === ORG_DIR && parts.length >= 3) {
-    return { kind: "org", skill: parts[1], dir: parts.slice(0, 2).join("/") };
+  if (parts[0] === PROJECTS_DIR) {
+    if (parts.length === 2 && parts[1] === "README.md") return { kind: "readme" };
+    const project = parts[1] ?? "";
+    if (!isProjectId(project)) return { kind: "misplaced", message: `project folder "${project}" must be lowercase letters, digits and hyphens, and not "org"` };
+    if (parts.length === 3 && parts[2] === "README.md") return { kind: "readme" };
+    if (!isStage(parts[2] ?? "")) return { kind: "misplaced", message: `"${parts[2]}" is not a stage (proposal, recommended, mandated); ${WHERE}` };
+    if (parts.length < 5) return { kind: "misplaced", message: WHERE };
+    const stage = parts[2];
+    return { kind: "skill", scope: project, stage, name: parts[3], dir: parts.slice(0, 4).join("/"), id: `${project}/${parts[3]}` };
   }
-  return { kind: "other" };
+  return { kind: "repo" };
 }
-function skillId(loc) {
-  return loc.kind === "org" ? `org/${loc.skill}` : `${loc.author.toLowerCase()}/${loc.skill}`;
+function skillDir(scope, stage, name) {
+  return scope === ORG_SCOPE ? `${ORG_DIR}/${stage}/${name}` : `${PROJECTS_DIR}/${scope}/${stage}/${name}`;
 }
+function isProtectedPath(path) {
+  const loc = locate(path);
+  if (loc.kind === "skill") return loc.stage !== "proposal";
+  return loc.kind !== "readme";
+}
+
+// ../core/src/form.ts
+var import_node_os = require("node:os");
+var import_node_path = require("node:path");
+var KEY = /^[a-z][a-z0-9_]{0,63}$/;
+var TYPES = ["string", "path", "choice", "boolean"];
+var PLACEHOLDER = /\{\{\s*([a-z][a-z0-9_]{0,63})\s*\}\}/g;
+function parseForm(text) {
+  let raw;
+  try {
+    raw = JSON.parse(text.replace(/^﻿/, ""));
+  } catch (e) {
+    return { fields: [], problems: [`invalid JSON (${e.message})`] };
+  }
+  const list = Array.isArray(raw) ? raw : raw?.fields;
+  if (!Array.isArray(list)) return { fields: [], problems: ['expected { "fields": [ ... ] }'] };
+  const fields = [];
+  const problems = [];
+  const seen = /* @__PURE__ */ new Set();
+  list.forEach((f, i) => {
+    const at = `field ${i + 1}`;
+    if (f == null || typeof f !== "object") return problems.push(`${at}: expected an object`);
+    const key = String(f.key ?? "");
+    if (!KEY.test(key)) return problems.push(`${at}: "key" must be lowercase letters, digits and underscores, starting with a letter`);
+    if (seen.has(key)) return problems.push(`${at}: duplicate key "${key}"`);
+    seen.add(key);
+    if (typeof f.question !== "string" || !f.question.trim()) return problems.push(`${key}: needs a "question"`);
+    const type = f.type ?? "string";
+    if (!TYPES.includes(type)) return problems.push(`${key}: "type" must be one of ${TYPES.join(", ")}`);
+    const field = { key, question: f.question.trim(), type, required: f.required !== false };
+    if (typeof f.help === "string" && f.help.trim()) field.help = f.help.trim();
+    if (type === "choice") {
+      if (!Array.isArray(f.options) || !f.options.length || !f.options.every((o) => typeof o === "string" && o)) {
+        return problems.push(`${key}: a choice needs "options", a list of strings`);
+      }
+      field.options = f.options;
+    }
+    if (f.default !== void 0 && f.default !== null) {
+      const d = normalizeAnswer(field, typeof f.default === "boolean" ? String(f.default) : String(f.default), { expandHome: false });
+      if ("error" in d) return problems.push(`${key}: default ${d.error}`);
+      field.default = d.value;
+    }
+    fields.push(field);
+  });
+  return { fields, problems };
+}
+function placeholders(text) {
+  const out = /* @__PURE__ */ new Set();
+  for (const m of text.matchAll(PLACEHOLDER)) out.add(m[1]);
+  return out;
+}
+function checkFormUsage(fields, texts) {
+  const used = /* @__PURE__ */ new Set();
+  for (const t of texts) for (const k of placeholders(t)) used.add(k);
+  const declared = new Set(fields.map((f) => f.key));
+  const problems = fields.filter((f) => !used.has(f.key)).map((f) => `form field "${f.key}" isn't used as {{${f.key}}} in any file`);
+  const warnings = [...used].filter((k) => !declared.has(k)).map((k) => `{{${k}}} has no field in form.json and will be left as is`);
+  return { problems, warnings };
+}
+var TRUE = /* @__PURE__ */ new Set(["true", "yes", "y", "on", "1"]);
+var FALSE = /* @__PURE__ */ new Set(["false", "no", "n", "off", "0"]);
+function expandHome(p) {
+  if (p === "~") return (0, import_node_os.homedir)().replace(/\\/g, "/");
+  if (p.startsWith("~/") || p.startsWith("~\\")) return (0, import_node_os.homedir)().replace(/\\/g, "/") + "/" + p.slice(2);
+  return p;
+}
+function normalizeAnswer(field, raw, opts = {}) {
+  const v = raw.trim();
+  if (!v) return field.required ? { error: "can't be empty" } : { value: "" };
+  switch (field.type) {
+    case "boolean": {
+      const l = v.toLowerCase();
+      if (TRUE.has(l)) return { value: "true" };
+      if (FALSE.has(l)) return { value: "false" };
+      return { error: `must be yes or no, got "${v}"` };
+    }
+    case "choice": {
+      const hit = field.options.find((o) => o.toLowerCase() === v.toLowerCase());
+      return hit ? { value: hit } : { error: `must be one of ${field.options.join(", ")}, got "${v}"` };
+    }
+    case "path": {
+      const p = opts.expandHome === false ? v : expandHome(v);
+      if (opts.expandHome !== false && !(0, import_node_path.isAbsolute)(p) && !/^[a-z]:[\\/]/i.test(p) && !p.startsWith("/")) {
+        return { error: `must be a full path (or start with ~), got "${v}"` };
+      }
+      return { value: p };
+    }
+    default:
+      return { value: v };
+  }
+}
+function isText(bytes) {
+  if (bytes.includes(0)) return false;
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ../core/src/scan.ts
 function groupSkillDirs(files) {
   const dirs = /* @__PURE__ */ new Map();
   for (const f of files) {
     const loc = locate(f.path);
-    if (loc.kind === "other") continue;
+    if (loc.kind !== "skill") continue;
     let entry = dirs.get(loc.dir);
-    if (!entry) dirs.set(loc.dir, entry = { loc, files: [] });
+    if (!entry) dirs.set(loc.dir, entry = { scope: loc.scope, stage: loc.stage, name: loc.name, id: loc.id, dir: loc.dir, files: [] });
     entry.files.push(f);
   }
   return dirs;
 }
-async function scanRepo(files, read, cfg) {
+var decode = (b) => new TextDecoder().decode(b);
+async function scanSkill(info, read, cfg, sha = null) {
+  const problems = [];
+  const bad = (message, path = info.dir) => {
+    problems.push({ path, message });
+    return { skill: null, problems };
+  };
+  if (!SKILL_NAME.test(info.name)) return bad(`folder "${info.name}" must be lowercase letters, digits and hyphens`);
+  const skillMd = info.files.find((f) => f.path === `${info.dir}/${SKILL_FILE}`);
+  if (!skillMd) return bad(`missing ${SKILL_FILE}`);
+  if (info.files.length > cfg.limits.maxFilesPerSkill) return bad(`has ${info.files.length} files, the limit is ${cfg.limits.maxFilesPerSkill}`);
+  const bytes = info.files.reduce((n, f) => n + f.size, 0);
+  if (bytes > cfg.limits.maxBytesPerSkill) return bad(`is ${bytes} bytes, the limit is ${cfg.limits.maxBytesPerSkill}`);
+  let fm;
+  try {
+    fm = parseSkillMd(decode(await read(skillMd.path))).frontmatter;
+  } catch (e) {
+    return bad(e.message, skillMd.path);
+  }
+  const fmProblems = checkFrontmatter(fm, info.name);
+  if (fmProblems.length) {
+    for (const message of fmProblems) problems.push({ path: skillMd.path, message });
+    return { skill: null, problems };
+  }
+  let form = [];
+  const formFile = info.files.find((f) => f.path === `${info.dir}/${FORM_FILE}`);
+  if (formFile) {
+    const parsed = parseForm(decode(await read(formFile.path)));
+    if (parsed.problems.length) {
+      for (const message of parsed.problems) problems.push({ path: formFile.path, message });
+      return { skill: null, problems };
+    }
+    form = parsed.fields;
+  }
+  const texts = [];
+  for (const f of info.files) {
+    if (f.path === formFile?.path) continue;
+    const b = await read(f.path);
+    if (isText(b)) texts.push(decode(b));
+  }
+  const usage = checkFormUsage(form, texts);
+  if (usage.problems.length) {
+    for (const message of usage.problems) problems.push({ path: formFile?.path ?? info.dir, message });
+    return { skill: null, problems };
+  }
+  for (const message of usage.warnings) problems.push({ path: info.dir, message, warning: true });
+  return {
+    skill: {
+      id: info.id,
+      scope: info.scope,
+      name: info.name,
+      stage: info.stage,
+      description: String(fm.description).trim(),
+      author: skillAuthor(fm),
+      path: info.dir,
+      sha,
+      files: info.files.map((f) => f.path).sort(),
+      form
+    },
+    problems
+  };
+}
+async function scanRepo(files, read, cfg, dirShas2) {
   const skills = [];
   const problems = [];
-  const dirs = groupSkillDirs(files);
-  for (const [dir, { loc, files: skillFiles }] of [...dirs].sort(([a], [b]) => a.localeCompare(b))) {
-    const bad = (message) => problems.push({ path: dir, message });
-    if (loc.kind === "community" && !LOGIN.test(loc.author)) {
-      bad(`"${loc.author}" is not a valid GitHub login`);
-      continue;
+  const dirs = [...groupSkillDirs(files).values()].sort((a, b) => a.dir.localeCompare(b.dir));
+  const byId = /* @__PURE__ */ new Map();
+  for (const d of dirs) byId.set(d.id, [...byId.get(d.id) ?? [], d]);
+  const clash = /* @__PURE__ */ new Set();
+  for (const [id, list] of byId) {
+    if (list.length < 2) continue;
+    for (const d of list) {
+      clash.add(d.dir);
+      problems.push({ path: d.dir, message: `${id} is in more than one stage (${list.map((x) => x.stage).join(", ")}); keep one` });
     }
-    if (!SKILL_NAME.test(loc.skill)) {
-      bad(`folder "${loc.skill}" must be lowercase letters, digits and hyphens`);
-      continue;
-    }
-    const skillMd = skillFiles.find((f) => f.path === `${dir}/${SKILL_FILE}`);
-    if (!skillMd) {
-      bad(`missing ${SKILL_FILE}`);
-      continue;
-    }
-    if (skillFiles.length > cfg.limits.maxFilesPerSkill) {
-      bad(`has ${skillFiles.length} files, the limit is ${cfg.limits.maxFilesPerSkill}`);
-      continue;
-    }
-    const bytes = skillFiles.reduce((n, f) => n + f.size, 0);
-    if (bytes > cfg.limits.maxBytesPerSkill) {
-      bad(`is ${bytes} bytes, the limit is ${cfg.limits.maxBytesPerSkill}`);
-      continue;
-    }
-    let fm;
-    try {
-      fm = parseSkillMd(await read(skillMd.path)).frontmatter;
-    } catch (e) {
-      problems.push({ path: skillMd.path, message: e.message });
-      continue;
-    }
-    const fmProblems = checkFrontmatter(fm, loc.skill);
-    if (fmProblems.length) {
-      for (const message of fmProblems) problems.push({ path: skillMd.path, message });
-      continue;
-    }
-    skills.push({
-      id: skillId(loc),
-      tier: loc.kind,
-      author: loc.kind === "org" ? "org" : loc.author.toLowerCase(),
-      name: loc.skill,
-      description: String(fm.description).trim(),
-      path: dir,
-      files: skillFiles.map((f) => f.path).sort(),
-      frontmatter: fm
-    });
+  }
+  for (const info of dirs) {
+    if (clash.has(info.dir)) continue;
+    const r = await scanSkill(info, read, cfg, dirShas2?.get(info.dir) ?? null);
+    problems.push(...r.problems);
+    if (r.skill) skills.push(r.skill);
   }
   return { skills, problems };
+}
+function projectsIn(paths) {
+  const out = /* @__PURE__ */ new Set();
+  for (const p of paths) {
+    const parts = p.split("/");
+    if (parts[0] === "projects" && parts.length >= 3) out.add(parts[1]);
+  }
+  return [...out].sort();
 }
 
 // ../core/src/catalog.ts
 var CATALOG_FILE = "catalog.json";
-var MARKETPLACE_FILE = ".claude-plugin/marketplace.json";
-var ORG_PLUGIN = "org";
-function pluginName(skill) {
-  return skill.tier === "org" ? ORG_PLUGIN : `${skill.author}--${skill.name}`;
+function toEntry(s, votes, ready) {
+  const v = votes[s.id];
+  const count = v?.votes ?? 0;
+  return { ...s, votes: count, discussion: v?.discussion ?? null, ready: s.stage === "proposal" && count >= ready };
 }
-function buildCatalog(skills, votes, cfg, now = /* @__PURE__ */ new Date()) {
-  const entries = skills.map((s) => {
-    const v = votes[s.id];
-    const count = v?.votes ?? 0;
-    return {
-      id: s.id,
-      tier: s.tier,
-      author: s.author,
-      name: s.name,
-      description: s.description,
-      path: s.path,
-      files: s.files,
-      plugin: pluginName(s),
-      votes: count,
-      discussion: v?.discussion ?? null,
-      candidate: s.tier === "community" && count >= cfg.promotion.minVotes
-    };
+function sortEntries(entries) {
+  return entries.sort((a, b) => {
+    if (a.scope !== b.scope) return a.scope === "org" ? -1 : b.scope === "org" ? 1 : a.scope.localeCompare(b.scope);
+    return STAGES.indexOf(b.stage) - STAGES.indexOf(a.stage) || b.votes - a.votes || a.name.localeCompare(b.name);
   });
-  entries.sort((a, b) => a.tier === b.tier ? b.votes - a.votes || a.id.localeCompare(b.id) : a.tier === "org" ? -1 : 1);
+}
+function buildCatalog(skills, votes, cfg, projects, now = /* @__PURE__ */ new Date()) {
   return {
-    version: 1,
+    version: 2,
     name: cfg.name,
-    displayName: cfg.displayName,
-    description: cfg.description,
     generatedAt: now.toISOString(),
-    promotion: { minVotes: cfg.promotion.minVotes },
-    skills: entries
+    votes: { ready: cfg.votes.ready },
+    projects: [...projects].sort(),
+    skills: sortEntries(skills.map((s) => toEntry(s, votes, cfg.votes.ready)))
   };
 }
-function buildMarketplace(skills, cfg) {
-  const org = skills.filter((s) => s.tier === "org").sort((a, b) => a.name.localeCompare(b.name));
-  const community = skills.filter((s) => s.tier === "community").sort((a, b) => a.id.localeCompare(b.id));
-  const plugins = [];
-  if (org.length) {
-    plugins.push({
-      name: ORG_PLUGIN,
-      description: `Skills adopted by ${cfg.displayName}: ${org.map((s) => s.name).join(", ")}`,
-      source: "./org",
-      strict: false,
-      skills: org.map((s) => `./${s.name}`),
-      category: "org"
-    });
-  }
-  for (const s of community) {
-    const authorDir = s.path.split("/")[1];
-    plugins.push({
-      name: pluginName(s),
-      description: s.description,
-      author: { name: s.author },
-      source: `./skills/${authorDir}`,
-      strict: false,
-      skills: [`./${s.name}`],
-      category: "community"
-    });
-  }
-  return {
-    name: cfg.name,
-    owner: { name: cfg.displayName },
-    metadata: { description: cfg.description },
-    plugins
-  };
-}
-function promotionCandidates(catalog) {
-  return catalog.skills.filter((s) => s.candidate);
+function readyToPromote(catalog) {
+  return catalog.skills.filter((s) => s.ready);
 }
 function stableJson(value) {
   return JSON.stringify(value, null, 2) + "\n";
@@ -7597,41 +7724,13 @@ function catalogFingerprint(catalog) {
   const { generatedAt: _ignored, ...rest } = catalog;
   return JSON.stringify(rest);
 }
-
-// ../core/src/validate.ts
-function checkChange(changed, author, cfg, scanProblems) {
-  const problems = [];
-  const touched = /* @__PURE__ */ new Set();
-  const maintainer = isMaintainer(cfg, author);
-  let selfServe = true;
-  const me = author.toLowerCase();
-  for (const path of changed) {
-    const loc = locate(path);
-    if (loc.kind === "other") {
-      selfServe = false;
-      if (!maintainer) problems.push({ path, message: `only maintainers can change files outside skills/${author}/` });
-      continue;
-    }
-    touched.add(loc.dir);
-    if (loc.kind === "org") {
-      selfServe = false;
-      if (!maintainer) problems.push({ path, message: "only maintainers can change org skills; ask for a promotion instead" });
-      continue;
-    }
-    if (loc.author.toLowerCase() !== me) {
-      selfServe = false;
-      if (!maintainer) problems.push({ path, message: `this is ${loc.author}'s skill; you can publish under skills/${author}/` });
-    }
+function parseCatalog(text) {
+  try {
+    const c = JSON.parse(text);
+    return c && c.version === 2 && Array.isArray(c.skills) ? c : null;
+  } catch {
+    return null;
   }
-  for (const p of scanProblems) {
-    for (const dir of touched) {
-      if (p.path === dir || p.path.startsWith(dir + "/")) problems.push(p);
-    }
-  }
-  return { problems, touched: [...touched].sort(), selfServe: selfServe && touched.size > 0 };
-}
-function formatProblems(problems) {
-  return problems.map((p) => `- \`${p.path}\`: ${p.message}`).join("\n");
 }
 
 // ../core/src/github.ts
@@ -7647,8 +7746,30 @@ var GitHubError = class extends Error {
     this.status = status;
   }
 };
-var discussionMarker = (id) => `<!-- skilet:id=${id} -->`;
-var MARKER = /<!-- skilet:id=([^ ]+) -->/;
+var discussionMarker = (id) => `<!-- skillet:id=${id} -->`;
+var MARKER = /<!-- skillet:id=([^ ]+) -->/;
+var DISCUSSION_FIELDS = "id number url title body closed author{login} reactions(content:THUMBS_UP,first:100){totalCount nodes{user{login}}} reactionGroups{content viewerHasReacted}";
+function toDiscussion(n) {
+  return {
+    id: n.id,
+    number: n.number,
+    url: n.url,
+    title: n.title,
+    body: n.body,
+    closed: n.closed,
+    author: n.author?.login?.toLowerCase() ?? null,
+    thumbsUp: (n.reactions?.nodes ?? []).flatMap((r) => r.user?.login ? [r.user.login.toLowerCase()] : []),
+    thumbsUpCount: n.reactions?.totalCount ?? 0,
+    viewerHasReacted: !!n.reactionGroups?.find((g) => g.content === "THUMBS_UP")?.viewerHasReacted
+  };
+}
+function countVotes(d, exclude, allowed) {
+  const skip = new Set(exclude.filter(Boolean).map((l) => l.toLowerCase()));
+  const listed = new Set(d.thumbsUp);
+  let n = 0;
+  for (const l of listed) if (!skip.has(l) && (!allowed || allowed(l))) n++;
+  return n + Math.max(0, d.thumbsUpCount - d.thumbsUp.length);
+}
 var markerId = (body) => MARKER.exec(body)?.[1] ?? null;
 var GitHub = class {
   constructor(token, opts = {}) {
@@ -7663,7 +7784,7 @@ var GitHub = class {
       accept,
       authorization: `Bearer ${this.token}`,
       "x-github-api-version": "2022-11-28",
-      "user-agent": "skilet"
+      "user-agent": "skillet"
     };
   }
   async rest(method, path, body) {
@@ -7739,11 +7860,11 @@ var GitHub = class {
     let after = null;
     for (; ; ) {
       const d = await this.graphql(
-        `query($owner:String!,$repo:String!,$cat:ID!,$after:String){repository(owner:$owner,name:$repo){discussions(first:100,after:$after,categoryId:$cat){pageInfo{hasNextPage endCursor}nodes{id number url title body upvoteCount viewerHasUpvoted closed}}}}`,
+        `query($owner:String!,$repo:String!,$cat:ID!,$after:String){repository(owner:$owner,name:$repo){discussions(first:100,after:$after,categoryId:$cat){pageInfo{hasNextPage endCursor}nodes{${DISCUSSION_FIELDS}}}}}`,
         { owner: r.owner, repo: r.repo, cat: categoryId, after }
       );
       const page = d.repository.discussions;
-      out.push(...page.nodes);
+      out.push(...page.nodes.map(toDiscussion));
       if (!page.pageInfo.hasNextPage) return out;
       after = page.pageInfo.endCursor;
     }
@@ -7757,14 +7878,18 @@ var GitHub = class {
   }
   async getDiscussion(r, number) {
     const d = await this.graphql(
-      `query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){discussion(number:$n){id number url title body upvoteCount viewerHasUpvoted closed}}}`,
+      `query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){discussion(number:$n){${DISCUSSION_FIELDS}}}}`,
       { owner: r.owner, repo: r.repo, n: number }
     );
-    return d.repository.discussion;
+    return d.repository.discussion ? toDiscussion(d.repository.discussion) : null;
   }
-  async setUpvote(subjectId, on) {
-    const m = on ? "addUpvote" : "removeUpvote";
-    await this.graphql(`mutation($id:ID!){${m}(input:{subjectId:$id}){clientMutationId}}`, { id: subjectId });
+  /** Add or remove the viewer's 👍 on a discussion (or any reactable). */
+  async setThumbsUp(subjectId, on) {
+    const m = on ? "addReaction" : "removeReaction";
+    await this.graphql(`mutation($id:ID!){${m}(input:{subjectId:$id,content:THUMBS_UP}){clientMutationId}}`, { id: subjectId });
+  }
+  async reopenDiscussion(id) {
+    await this.graphql(`mutation($id:ID!){reopenDiscussion(input:{discussionId:$id}){clientMutationId}}`, { id });
   }
   async closeDiscussion(id) {
     await this.graphql(`mutation($id:ID!){closeDiscussion(input:{discussionId:$id,reason:OUTDATED}){clientMutationId}}`, { id });
@@ -7784,6 +7909,10 @@ var GitHub = class {
     const parentCommit = await this.rest("GET", `${p}/git/commits/${parent}`);
     const tree = [];
     for (const f of files) {
+      if ("sha" in f) {
+        tree.push({ path: f.path, mode: "100644", type: "blob", sha: f.sha });
+        continue;
+      }
       const blob = await this.rest("POST", `${p}/git/blobs`, {
         content: Buffer.from(f.content).toString("base64"),
         encoding: "base64"
@@ -7799,12 +7928,173 @@ var GitHub = class {
   createPull(r, head, base, title, body) {
     return this.rest("POST", `/repos/${r.owner}/${r.repo}/pulls`, { head, base, title, body });
   }
+  /** Pull requests a commit belongs to. */
+  commitPulls(r, sha) {
+    return this.rest("GET", `/repos/${r.owner}/${r.repo}/commits/${sha}/pulls`);
+  }
+  getPull(r, n) {
+    return this.rest("GET", `/repos/${r.owner}/${r.repo}/pulls/${n}`);
+  }
+  pullReviews(r, n) {
+    return this.rest("GET", `/repos/${r.owner}/${r.repo}/pulls/${n}/reviews?per_page=100`);
+  }
 };
+
+// ../core/src/remote.ts
+async function loadRemote(gh, repo, ref) {
+  const branch = ref ?? (await gh.getRepo(repo)).default_branch;
+  const [{ entries }, catalogText, configText] = await Promise.all([
+    gh.getTree(repo, branch),
+    gh.getText(repo, CATALOG_FILE, branch),
+    gh.getText(repo, CONFIG_FILE, branch)
+  ]);
+  const config = parseConfig(configText);
+  const catalog = catalogText ? parseCatalog(catalogText) : null;
+  const byPath = new Map((catalog?.skills ?? []).map((s) => [s.path, s]));
+  const votes = {};
+  for (const s of catalog?.skills ?? []) if (s.discussion) votes[s.id] = { votes: s.votes, discussion: s.discussion };
+  const blobs = entries.filter((e) => e.type === "blob");
+  const shas = new Map(blobs.map((b) => [b.path, b.sha]));
+  const dirShas2 = new Map(entries.filter((e) => e.type === "tree").map((e) => [e.path, e.sha]));
+  const dirs = groupSkillDirs(blobs.map((b) => ({ path: b.path, size: b.size ?? 0 })));
+  const ids = /* @__PURE__ */ new Map();
+  for (const d of dirs.values()) ids.set(d.id, (ids.get(d.id) ?? 0) + 1);
+  const skills = [];
+  const problems = [];
+  const blobCache = /* @__PURE__ */ new Map();
+  const read = (p) => {
+    let b = blobCache.get(p);
+    if (!b) blobCache.set(p, b = gh.getBlob(repo, shas.get(p)));
+    return b;
+  };
+  await Promise.all(
+    [...dirs.values()].map(async (info) => {
+      if ((ids.get(info.id) ?? 0) > 1) {
+        problems.push({ path: info.dir, message: `${info.id} is in more than one stage` });
+        return;
+      }
+      const sha = dirShas2.get(info.dir) ?? null;
+      const cached = byPath.get(info.dir);
+      if (cached && sha && cached.sha === sha) {
+        skills.push({ ...cached, ...toEntry(cached, votes, config.votes.ready) });
+        return;
+      }
+      const r = await scanSkill(info, read, config, sha);
+      problems.push(...r.problems.filter((p) => !p.warning));
+      if (r.skill) skills.push(toEntry(r.skill, votes, config.votes.ready));
+    })
+  );
+  return { repo, ref: branch, config, skills: sortEntries(skills), projects: projectsIn(blobs.map((b) => b.path)), problems, tree: entries };
+}
+
+// ../core/src/project.ts
+var import_node_path2 = require("node:path");
+var SKILLS_DIR = (0, import_node_path2.join)(".claude", "skills");
+
+// ../core/src/check.ts
+function checkChange(input2) {
+  const { changed, cfg, base, head } = input2;
+  const me = input2.author.toLowerCase();
+  const admin = isAdmin(cfg, me);
+  const problems = [];
+  const warnings = [];
+  const touched = /* @__PURE__ */ new Map();
+  const reviewers = /* @__PURE__ */ new Set();
+  let selfServe = true;
+  let needsAdmin = false;
+  for (const path of changed) {
+    const loc = locate(path);
+    if (loc.kind === "misplaced") {
+      problems.push({ path, message: loc.message });
+      continue;
+    }
+    if (loc.kind === "readme") continue;
+    if (loc.kind === "repo") {
+      selfServe = false;
+      needsAdmin = true;
+      if (!admin) problems.push({ path, message: "only admins can change files outside skill folders" });
+      continue;
+    }
+    let dirs = touched.get(loc.id);
+    if (!dirs) touched.set(loc.id, dirs = /* @__PURE__ */ new Set());
+    dirs.add(loc.dir);
+  }
+  const headById = new Map(head.skills.map((s) => [s.id, s]));
+  for (const [id, dirs] of touched) {
+    const was = base.get(id);
+    const now = headById.get(id);
+    const where = [...dirs][0];
+    if (now && !was) {
+      if (now.stage !== "proposal") {
+        selfServe = false;
+        needsAdmin = true;
+        if (!admin) problems.push({ path: now.path, message: `new skills start in proposal/; move it to ${now.path.replace(`/${now.stage}/`, "/proposal/")}` });
+      }
+      if (now.author && now.author !== me && !admin) {
+        problems.push({ path: `${now.path}/SKILL.md`, message: `metadata.author is "${now.author}" but you're ${me}` });
+      } else if (!now.author) {
+        warnings.push({ path: `${now.path}/SKILL.md`, message: "add `metadata: { author: <your login> }` to the frontmatter so you can update it without review" });
+      }
+      continue;
+    }
+    if (!now && was) {
+      if (was.stage !== "proposal") {
+        selfServe = false;
+        needsAdmin = true;
+        if (!admin) problems.push({ path: where, message: `only admins can remove ${was.stage} skills` });
+      } else if (was.author !== me) {
+        selfServe = false;
+        if (was.author) reviewers.add(was.author);
+      }
+      continue;
+    }
+    if (!now || !was) continue;
+    if (now.stage !== was.stage) {
+      selfServe = false;
+      needsAdmin = true;
+      if (!admin) problems.push({ path: now.path, message: `only admins move skills between stages (${was.stage} \u2192 ${now.stage}); ask one to run skillet promote` });
+      continue;
+    }
+    if (now.stage !== "proposal") {
+      selfServe = false;
+      needsAdmin = true;
+      continue;
+    }
+    if (was.author !== me) {
+      selfServe = false;
+      if (was.author) reviewers.add(was.author);
+    }
+    if (now.author !== was.author && !admin) {
+      problems.push({ path: `${now.path}/SKILL.md`, message: "only admins can change a skill's metadata.author" });
+    }
+  }
+  const dirsTouched = [...touched.values()].flatMap((d) => [...d]);
+  for (const p of head.problems) {
+    if (!dirsTouched.some((dir) => p.path === dir || p.path.startsWith(dir + "/"))) continue;
+    (p.warning ? warnings : problems).push(p);
+  }
+  if (problems.length || !touched.size) selfServe = false;
+  return { problems, warnings, touched: [...touched.keys()].sort(), selfServe, needsAdmin, reviewers: [...reviewers].sort() };
+}
+function formatProblems(problems) {
+  return problems.map((p) => `- \`${p.path}\`: ${p.message}`).join("\n");
+}
+function protectedChanges(paths) {
+  return paths.filter((p) => p !== "catalog.json" && isProtectedPath(p));
+}
+function guardVerdict(cfg, change) {
+  if (change.viaPull) {
+    if (isAdmin(cfg, change.mergedBy)) return `merged by admin ${change.mergedBy}`;
+    const ok = (change.approvedBy ?? []).find((l) => isAdmin(cfg, l));
+    return ok ? `approved by admin ${ok}` : null;
+  }
+  return isAdmin(cfg, change.pushedBy) ? `pushed by admin ${change.pushedBy}` : null;
+}
 
 // src/main.ts
 var input = (name, fallback = "") => (process.env[`INPUT_${name.toUpperCase().replace(/ /g, "_")}`] ?? fallback).trim();
 var log = (msg) => console.log(msg);
-var warn = (msg) => console.log(`::warning::${msg}`);
+var warn = (msg) => console.log(`::warning::${msg.replace(/\n/g, "%0A")}`);
 var fail = (msg) => {
   console.log(`::error::${msg.replace(/\n/g, "%0A")}`);
   process.exitCode = 1;
@@ -7817,21 +8107,36 @@ function summary(md) {
   if (process.env.GITHUB_STEP_SUMMARY) (0, import_node_fs.appendFileSync)(process.env.GITHUB_STEP_SUMMARY, md + "\n");
 }
 var workspace = process.env.GITHUB_WORKSPACE ?? process.cwd();
-var git = (...args) => (0, import_node_child_process.execFileSync)("git", args, { cwd: workspace, encoding: "utf8" }).trim();
+var git = (...args) => (0, import_node_child_process.execFileSync)("git", args, { cwd: workspace, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).trim();
+var BOT_NAME = "github-actions[bot]";
+var BOT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com";
+function gitIdentity() {
+  git("config", "user.name", BOT_NAME);
+  git("config", "user.email", BOT_EMAIL);
+}
 function event() {
   const p = process.env.GITHUB_EVENT_PATH;
   return p && (0, import_node_fs.existsSync)(p) ? JSON.parse((0, import_node_fs.readFileSync)(p, "utf8")) : {};
 }
 function loadConfig() {
-  const p = (0, import_node_path.join)(workspace, CONFIG_FILE);
+  const p = (0, import_node_path3.join)(workspace, CONFIG_FILE);
   return parseConfig((0, import_node_fs.existsSync)(p) ? (0, import_node_fs.readFileSync)(p, "utf8") : null);
+}
+function dirShas() {
+  const out = /* @__PURE__ */ new Map();
+  for (const line of git("ls-tree", "-r", "-d", "HEAD").split("\n")) {
+    const m = /^\d+ tree ([0-9a-f]+)\t(.+)$/.exec(line);
+    if (m) out.set(m[2], m[1]);
+  }
+  return out;
 }
 async function scanWorkspace(cfg) {
   const paths = git("ls-files", "-z").split("\0").filter(Boolean);
-  const files = paths.filter((p) => (0, import_node_fs.existsSync)((0, import_node_path.join)(workspace, p))).map((p) => ({ path: p, size: (0, import_node_fs.statSync)((0, import_node_path.join)(workspace, p)).size }));
-  return scanRepo(files, async (p) => (0, import_node_fs.readFileSync)((0, import_node_path.join)(workspace, p), "utf8"), cfg);
+  const files = paths.filter((p) => (0, import_node_fs.existsSync)((0, import_node_path3.join)(workspace, p))).map((p) => ({ path: p, size: (0, import_node_fs.statSync)((0, import_node_path3.join)(workspace, p)).size }));
+  const result = await scanRepo(files, async (p) => (0, import_node_fs.readFileSync)((0, import_node_path3.join)(workspace, p)), cfg, dirShas());
+  return { ...result, projects: projectsIn(paths) };
 }
-var CHECK_MARKER = "<!-- skilet:check -->";
+var CHECK_MARKER = "<!-- skillet:check -->";
 async function upsertComment(gh, repo, issue, body) {
   const comments = await gh.rest("GET", `/repos/${repo.owner}/${repo.repo}/issues/${issue}/comments?per_page=100`);
   const mine = comments.find((c) => c.body?.includes(CHECK_MARKER));
@@ -7847,10 +8152,7 @@ ${body}`;
 async function changedFiles(gh, repo, pr) {
   const out = [];
   for (let page = 1; ; page++) {
-    const batch = await gh.rest(
-      "GET",
-      `/repos/${repo.owner}/${repo.repo}/pulls/${pr}/files?per_page=100&page=${page}`
-    );
+    const batch = await gh.rest("GET", `/repos/${repo.owner}/${repo.repo}/pulls/${pr}/files?per_page=100&page=${page}`);
     for (const f of batch) {
       out.push(f.filename);
       if (f.previous_filename) out.push(f.previous_filename);
@@ -7859,23 +8161,29 @@ async function changedFiles(gh, repo, pr) {
   }
 }
 async function check(gh, repo, cfg) {
-  const ev = event();
-  const pr = ev.pull_request;
+  const pr = event().pull_request;
   if (!pr) return fail("check runs on pull_request events");
   const author = pr.user.login;
   const changed = await changedFiles(gh, repo, pr.number);
-  const { problems: scanProblems } = await scanWorkspace(cfg);
-  const result = checkChange(changed, author, cfg, scanProblems);
+  const head = await scanWorkspace(cfg);
+  const baseState = await loadRemote(gh, repo, pr.base.ref);
+  const rules = baseState.config;
+  const base = new Map(baseState.skills.map((s) => [s.id, { id: s.id, stage: s.stage, author: s.author }]));
+  const result = checkChange({ changed, author, cfg: rules, base, head });
   setOutput("self-serve", String(result.selfServe));
-  if (result.problems.length) {
-    const body = `This change can't go in yet:
+  const notes = [];
+  if (result.needsAdmin) notes.push(`This touches recommended/, mandated/ or repo files, so it needs an admin's review (${rules.admins.map((a) => `@${a}`).join(", ") || "no admins listed in skillet.json"}).`);
+  if (result.reviewers.length) notes.push(`This edits someone else's proposal; ${result.reviewers.map((r) => `@${r}`).join(", ")} should review it.`);
+  if (result.warnings.length) notes.push(`Notes:
 
-${formatProblems(result.problems)}`;
+${formatProblems(result.warnings)}`);
+  if (result.problems.length) {
+    const body = [`This change can't go in yet:`, "", formatProblems(result.problems), ...notes.length ? ["", ...notes] : []].join("\n");
     await upsertComment(gh, repo, pr.number, body).catch((e) => warn(`could not comment: ${e.message}`));
     summary(body);
     return fail(formatProblems(result.problems));
   }
-  await upsertComment(gh, repo, pr.number, null).catch(() => {
+  await upsertComment(gh, repo, pr.number, notes.length ? notes.join("\n\n") : null).catch(() => {
   });
   log(`ok: ${result.touched.join(", ") || "no skills touched"}`);
   summary(`Checked ${result.touched.length} skill(s): ${result.touched.map((t) => `\`${t}\``).join(", ")}`);
@@ -7883,51 +8191,60 @@ ${formatProblems(result.problems)}`;
   if (pr.draft) return log("draft PR, not merging");
   if (pr.head.repo?.full_name !== `${repo.owner}/${repo.repo}`) return log("PR from a fork, not merging");
   try {
-    await gh.rest("PUT", `/repos/${repo.owner}/${repo.repo}/pulls/${pr.number}/merge`, {
-      merge_method: "squash",
-      sha: pr.head.sha
-    });
+    await gh.rest("PUT", `/repos/${repo.owner}/${repo.repo}/pulls/${pr.number}/merge`, { merge_method: "squash", sha: pr.head.sha });
     log(`merged #${pr.number}`);
     setOutput("merged", "true");
   } catch (e) {
     return warn(`could not merge #${pr.number}: ${e.message}`);
   }
-  const workflow = input("index-workflow", "commons.yml");
+  const workflow = input("workflow", "skillet.yml");
   try {
     const { default_branch } = await gh.getRepo(repo);
-    await gh.rest("POST", `/repos/${repo.owner}/${repo.repo}/actions/workflows/${workflow}/dispatches`, {
-      ref: default_branch,
-      inputs: { command: "index" }
-    });
+    await gh.rest("POST", `/repos/${repo.owner}/${repo.repo}/actions/workflows/${workflow}/dispatches`, { ref: default_branch, inputs: { command: "index" } });
   } catch (e) {
     warn(`merged, but could not start the index workflow (${workflow}): ${e.message}`);
   }
 }
-function discussionBody(s, cfg, repo) {
-  const install = s.tier === "org" ? `/plugin install org@${cfg.name}` : `skilet try ${s.id}
-# or, in Claude Code:
-/plugin install ${s.author}--${s.name}@${cfg.name}`;
+function discussionBody(s, repo) {
   return [
     `> ${s.description}`,
     "",
-    s.tier === "org" ? "Adopted by the org." : `By @${s.author}. Upvote this discussion if it helps your work.`,
+    s.author ? `By @${s.author}.` : "",
+    `\u{1F44D} this post to vote for it. Votes help admins decide what becomes recommended or mandated.`,
     "",
     "```",
-    install,
+    `skillet try ${s.id}`,
     "```",
     "",
     `[Source](https://github.com/${repo.owner}/${repo.repo}/tree/HEAD/${s.path})`,
     "",
     discussionMarker(s.id)
-  ].join("\n");
+  ].filter((l, i, a) => l || a[i - 1]).join("\n");
 }
-async function syncDiscussions(gh, repo, cfg, skills) {
+async function voterFilter(gh, repo) {
+  const info = await gh.rest("GET", `/repos/${repo.owner}/${repo.repo}`);
+  if (info.private) return void 0;
+  try {
+    const members = /* @__PURE__ */ new Set();
+    for (let page = 1; ; page++) {
+      const batch = await gh.rest("GET", `/repos/${repo.owner}/${repo.repo}/collaborators?per_page=100&page=${page}`);
+      for (const m of batch) members.add(m.login.toLowerCase());
+      if (batch.length < 100) break;
+    }
+    return (l) => members.has(l);
+  } catch (e) {
+    warn(`couldn't list collaborators, so every \u{1F44D} counts: ${e.message}`);
+    return void 0;
+  }
+}
+async function syncDiscussions(gh, repo, cfg, skills, previous) {
   const votes = {};
-  const { repoId, categoryId } = await gh.discussionCategory(repo, cfg.discussions.category);
+  const { repoId, categoryId } = await gh.discussionCategory(repo, cfg.votes.category);
   if (!categoryId) {
-    warn(`no discussion category "${cfg.discussions.category}"; votes are off until you create it (Settings \u2192 Discussions)`);
+    warn(`no discussion category "${cfg.votes.category}"; votes are off until you create it (Settings \u2192 Discussions) or set votes.category in ${CONFIG_FILE}`);
     return votes;
   }
+  const allowed = await voterFilter(gh, repo);
   const existing = await gh.listDiscussions(repo, categoryId);
   const byId = /* @__PURE__ */ new Map();
   for (const d of existing) {
@@ -7936,23 +8253,30 @@ async function syncDiscussions(gh, repo, cfg, skills) {
     const prev = byId.get(id);
     if (!prev || prev.closed && !d.closed) byId.set(id, d);
   }
-  const live = new Set(skills.map((s) => s.id));
+  const before = new Map((previous?.skills ?? []).map((s) => [s.id, s]));
   for (const s of skills) {
-    let d = byId.get(s.id);
+    const d = byId.get(s.id);
     if (!d) {
-      const made = await gh.createDiscussion(repoId, categoryId, s.id, discussionBody(s, cfg, repo));
+      const made = await gh.createDiscussion(repoId, categoryId, s.id, discussionBody(s, repo));
       log(`opened discussion #${made.number} for ${s.id}`);
       votes[s.id] = { votes: 0, discussion: { number: made.number, url: made.url } };
       continue;
     }
-    votes[s.id] = { votes: d.upvoteCount, discussion: { number: d.number, url: d.url } };
+    if (d.closed) {
+      await gh.reopenDiscussion(d.id).catch((e) => warn(`could not reopen #${d.number}: ${e.message}`));
+    }
+    const was = before.get(s.id);
+    if (was && was.stage !== s.stage) {
+      const note = s.stage === "proposal" ? `Moved back to **proposal**.` : `Now **${s.stage}**: everyone in ${s.scope === "org" ? "every project" : s.scope} gets it on their next \`skillet sync\`${s.stage === "recommended" ? ", unless they opt out" : ""}. \u{1F389}`;
+      await gh.commentDiscussion(d.id, note).catch((e) => warn(`could not comment on #${d.number}: ${e.message}`));
+    }
+    votes[s.id] = { votes: countVotes(d, [d.author, s.author], allowed), discussion: { number: d.number, url: d.url } };
   }
+  const live = new Set(skills.map((s) => s.id));
   for (const [id, d] of byId) {
-    if (live.has(id) || d.closed) continue;
-    const promoted = skills.find((s) => s.tier === "org" && s.name === id.split("/")[1]);
-    const note = promoted ? `Promoted to the org set: ${promoted.id}. \u{1F389}` : "This skill was removed from the commons.";
+    if (live.has(id) || d.closed || !before.has(id)) continue;
     try {
-      await gh.commentDiscussion(d.id, note);
+      await gh.commentDiscussion(d.id, "This skill was removed from the repo.");
       await gh.closeDiscussion(d.id);
       log(`closed discussion #${d.number} (${id})`);
     } catch (e) {
@@ -7961,106 +8285,165 @@ async function syncDiscussions(gh, repo, cfg, skills) {
   }
   return votes;
 }
-var PROMO_LABEL = "skilet";
-var PROMO_TITLE = "Promotion candidates";
-async function updatePromotionIssue(gh, repo, catalog) {
+var READY_LABEL = "skillet";
+var READY_TITLE = "Ready to promote";
+async function updateReadyIssue(gh, repo, catalog) {
   const p = `/repos/${repo.owner}/${repo.repo}`;
-  const candidates = promotionCandidates(catalog);
-  const issues = await gh.rest("GET", `${p}/issues?labels=${PROMO_LABEL}&state=all&per_page=50`);
-  const issue = issues.find((i) => i.title === PROMO_TITLE);
-  const body = candidates.length ? [
-    `Skills with at least ${catalog.promotion.minVotes} votes:`,
+  const ready = readyToPromote(catalog);
+  const issues = await gh.rest("GET", `${p}/issues?labels=${READY_LABEL}&state=all&per_page=50`);
+  const issue = issues.find((i) => i.title === READY_TITLE);
+  const body = ready.length ? [
+    `Proposals with at least ${catalog.votes.ready} votes:`,
     "",
-    "| Skill | Votes | Discussion |",
-    "| --- | --- | --- |",
-    ...candidates.map((c) => `| \`${c.id}\` | ${c.votes} | ${c.discussion ? `#${c.discussion.number}` : ""} |`),
+    "| Skill | Votes | Author | Discussion |",
+    "| --- | --- | --- | --- |",
+    ...ready.map((c) => `| \`${c.id}\` | ${c.votes} | ${c.author ? `@${c.author}` : ""} | ${c.discussion ? `#${c.discussion.number}` : ""} |`),
     "",
-    "A maintainer can promote one from **Actions \u2192 commons \u2192 Run workflow**, with command `promote` and the skill id."
-  ].join("\n") : "No candidates right now.";
-  if (!issue && !candidates.length) return;
+    "An admin can promote one with `skillet promote <skill> recommended`, or from **Actions \u2192 skillet \u2192 Run workflow**."
+  ].join("\n") : "Nothing is ready right now.";
+  if (!issue && !ready.length) return;
   if (!issue) {
-    await gh.rest("POST", `${p}/labels`, { name: PROMO_LABEL, color: "6e56cf" }).catch(() => {
+    await gh.rest("POST", `${p}/labels`, { name: READY_LABEL, color: "c2410c" }).catch(() => {
     });
-    await gh.rest("POST", `${p}/issues`, { title: PROMO_TITLE, body, labels: [PROMO_LABEL] });
+    await gh.rest("POST", `${p}/issues`, { title: READY_TITLE, body, labels: [READY_LABEL] });
     return;
   }
-  await gh.rest("PATCH", `${p}/issues/${issue.number}`, { body, state: candidates.length ? "open" : "closed" });
+  const state = ready.length ? "open" : "closed";
+  if (issue.body !== body || issue.state !== state) await gh.rest("PATCH", `${p}/issues/${issue.number}`, { body, state });
 }
 function writeIfChanged(rel, text) {
-  const p = (0, import_node_path.join)(workspace, rel);
+  const p = (0, import_node_path3.join)(workspace, rel);
   if ((0, import_node_fs.existsSync)(p) && (0, import_node_fs.readFileSync)(p, "utf8") === text) return false;
-  (0, import_node_fs.mkdirSync)((0, import_node_path.dirname)(p), { recursive: true });
+  (0, import_node_fs.mkdirSync)((0, import_node_path3.dirname)(p), { recursive: true });
   (0, import_node_fs.writeFileSync)(p, text);
   return true;
 }
 async function index(gh, repo, cfg) {
-  const { skills, problems } = await scanWorkspace(cfg);
-  for (const p of problems) warn(`${p.path}: ${p.message}`);
+  const { skills, problems, projects } = await scanWorkspace(cfg);
+  for (const p of problems) (p.warning ? log : warn)(`${p.path}: ${p.message}`);
+  const catPath = (0, import_node_path3.join)(workspace, CATALOG_FILE);
+  const previous = (0, import_node_fs.existsSync)(catPath) ? parseCatalog((0, import_node_fs.readFileSync)(catPath, "utf8")) : null;
   let votes = {};
   if (input("discussions", "true") === "true") {
     try {
-      votes = await syncDiscussions(gh, repo, cfg, skills);
+      votes = await syncDiscussions(gh, repo, cfg, skills, previous);
     } catch (e) {
       warn(`discussions sync failed, building the catalog without votes: ${e.message}`);
+      for (const s of previous?.skills ?? []) if (s.discussion) votes[s.id] = { votes: s.votes, discussion: s.discussion };
     }
   }
-  const catalog = buildCatalog(skills, votes, cfg);
-  const catPath = (0, import_node_path.join)(workspace, CATALOG_FILE);
-  if ((0, import_node_fs.existsSync)(catPath)) {
-    try {
-      const old = JSON.parse((0, import_node_fs.readFileSync)(catPath, "utf8"));
-      if (catalogFingerprint(old) === catalogFingerprint(catalog)) catalog.generatedAt = old.generatedAt;
-    } catch {
-    }
+  const catalog = buildCatalog(skills, votes, cfg, projects);
+  if (previous && catalogFingerprint(previous) === catalogFingerprint(catalog)) catalog.generatedAt = previous.generatedAt;
+  const changed = writeIfChanged(CATALOG_FILE, stableJson(catalog));
+  if (input("ready-issue", "true") === "true") {
+    await updateReadyIssue(gh, repo, catalog).catch((e) => warn(`ready issue: ${e.message}`));
   }
-  const changed = [
-    writeIfChanged(CATALOG_FILE, stableJson(catalog)) && CATALOG_FILE,
-    writeIfChanged(MARKETPLACE_FILE, stableJson(buildMarketplace(skills, cfg))) && MARKETPLACE_FILE
-  ].filter(Boolean);
-  if (input("promotion-issue", "true") === "true") {
-    await updatePromotionIssue(gh, repo, catalog).catch((e) => warn(`promotion issue: ${e.message}`));
-  }
-  summary(
-    `**${catalog.skills.length} skills** (${catalog.skills.filter((s) => s.tier === "org").length} org), ${promotionCandidates(catalog).length} promotion candidate(s), ${problems.length} problem(s).`
-  );
-  setOutput("changed", String(changed.length > 0));
-  if (!changed.length) return log("catalog up to date");
-  if (input("commit", "true") !== "true") return log(`updated ${changed.join(", ")} (not committing)`);
-  git("config", "user.name", "github-actions[bot]");
-  git("config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com");
-  git("add", ...changed);
+  const by = (st) => catalog.skills.filter((s) => s.stage === st).length;
+  summary(`**${catalog.skills.length} skills**: ${by("mandated")} mandated, ${by("recommended")} recommended, ${by("proposal")} proposals (${readyToPromote(catalog).length} ready). ${problems.filter((p) => !p.warning).length} problem(s).`);
+  setOutput("changed", String(changed));
+  if (!changed) return log("catalog up to date");
+  if (input("commit", "true") !== "true") return log(`updated ${CATALOG_FILE} (not committing)`);
+  gitIdentity();
+  git("add", CATALOG_FILE);
   git("commit", "-m", "Update skill catalog [skip ci]");
   git("push");
-  log(`committed ${changed.join(", ")}`);
+  log(`committed ${CATALOG_FILE}`);
+}
+async function guard(gh, repo) {
+  const ev = event();
+  const before = ev.before;
+  const after = ev.after ?? git("rev-parse", "HEAD");
+  if (!before || /^0+$/.test(before)) return log("no previous commit to compare with");
+  let cfgText = null;
+  try {
+    cfgText = git("show", `${before}:${CONFIG_FILE}`);
+  } catch {
+  }
+  const cfg = parseConfig(cfgText);
+  if (!cfg.guard) return log("guard is off in skillet.json");
+  if (!cfg.admins.length) return warn(`guard is on but ${CONFIG_FILE} lists no admins, so it can't tell who may change protected paths; doing nothing`);
+  const pusher = ev.sender?.login ?? ev.pusher?.name ?? "";
+  const shas = git("rev-list", "--reverse", "--no-merges", `${before}..${after}`).split("\n").filter(Boolean);
+  const bad = [];
+  for (const sha of shas) {
+    const author = git("log", "-1", "--format=%ae", sha);
+    const paths = git("diff-tree", "--no-commit-id", "--name-only", "-r", sha).split("\n").filter(Boolean);
+    const touched = protectedChanges(paths);
+    if (!touched.length) continue;
+    if (author === BOT_EMAIL && paths.every((p) => p === CATALOG_FILE)) continue;
+    const pulls = (await gh.commitPulls(repo, sha).catch(() => [])).filter((p) => p.merged_at);
+    let verdict = null;
+    let who = pusher;
+    if (pulls.length) {
+      for (const p of pulls) {
+        const full = await gh.getPull(repo, p.number);
+        const reviews = await gh.pullReviews(repo, p.number);
+        const approvedBy = reviews.filter((r) => r.state === "APPROVED" && r.user).map((r) => r.user.login);
+        who = full.merged_by?.login ?? who;
+        verdict = guardVerdict(cfg, { viaPull: true, mergedBy: full.merged_by?.login, approvedBy });
+        if (verdict) break;
+      }
+    } else {
+      verdict = guardVerdict(cfg, { viaPull: false, pushedBy: pusher });
+    }
+    if (verdict) log(`${sha.slice(0, 7)}: ${verdict}`);
+    else bad.push({ sha, paths: touched, who });
+  }
+  if (!bad.length) return log("no unapproved changes to protected paths");
+  gitIdentity();
+  const reverted = [];
+  for (const b of [...bad].reverse()) {
+    try {
+      git("revert", "--no-edit", b.sha);
+      reverted.push(b.sha);
+    } catch (e) {
+      try {
+        git("revert", "--abort");
+      } catch {
+      }
+      warn(`could not revert ${b.sha.slice(0, 7)} cleanly: ${e.message}`);
+    }
+  }
+  if (reverted.length) git("push");
+  const lines = bad.map((b) => `- ${b.sha.slice(0, 7)} by @${b.who || "unknown"}${reverted.includes(b.sha) ? " (reverted)" : " (**could not revert**; fix by hand)"}: ${b.paths.map((p) => `\`${p}\``).join(", ")}`);
+  const body = [
+    `These commits changed recommended/, mandated/ or repo files without an admin merging or approving them:`,
+    "",
+    ...lines,
+    "",
+    `Admins (${cfg.admins.map((a) => `@${a}`).join(", ")}): if a change was fine, revert the revert. On GitHub Team or Enterprise, branch protection with CODEOWNERS stops this before merge.`
+  ].join("\n");
+  await gh.rest("POST", `/repos/${repo.owner}/${repo.repo}/issues`, { title: "Skillet guard reverted unapproved changes", body, labels: [READY_LABEL] }).catch((e) => warn(`could not open an issue: ${e.message}`));
+  summary(body);
+  warn(`reverted ${reverted.length} commit(s)`);
 }
 async function promote(gh, repo, cfg) {
   const actor = process.env.GITHUB_ACTOR ?? "";
-  if (!isMaintainer(cfg, actor)) return fail(`${actor} is not a maintainer in ${CONFIG_FILE}`);
+  if (!isAdmin(cfg, actor)) return fail(`${actor} is not an admin in ${CONFIG_FILE}`);
   const id = input("skill").toLowerCase();
+  const stage = input("stage", "recommended");
+  if (!isStage(stage)) return fail(`"${stage}" isn't a stage: proposal, recommended or mandated`);
   const { skills } = await scanWorkspace(cfg);
-  const skill = skills.find((s) => s.id === id && s.tier === "community");
-  if (!skill) return fail(`no community skill "${id}"`);
-  const target = `org/${skill.name}`;
-  if ((0, import_node_fs.existsSync)((0, import_node_path.join)(workspace, target))) return fail(`${target} already exists`);
-  const branch = `promote/${skill.author}-${skill.name}`;
+  const skill = skills.find((s) => s.id === id);
+  if (!skill) return fail(`no skill "${id}"`);
+  if (skill.stage === stage) return fail(`${id} is already ${stage}`);
+  const target = skillDir(skill.scope, stage, skill.name);
+  const branch = `skillet/promote/${skill.name}-${stage}-${Date.now().toString(36)}`;
   const base = git("rev-parse", "--abbrev-ref", "HEAD");
-  git("config", "user.name", "github-actions[bot]");
-  git("config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com");
+  gitIdentity();
   git("checkout", "-b", branch);
-  (0, import_node_fs.mkdirSync)((0, import_node_path.join)(workspace, "org"), { recursive: true });
+  (0, import_node_fs.mkdirSync)((0, import_node_path3.dirname)((0, import_node_path3.join)(workspace, target)), { recursive: true });
   git("mv", skill.path, target);
-  git("commit", "-m", `Promote ${skill.id} to the org set`);
-  git("push", "--force", "-u", "origin", branch);
-  const title = `Promote ${skill.id} to the org set`;
-  const body = [
-    `Moves \`${skill.path}\` to \`${target}\`, so it ships in the \`org\` plugin for everyone.`,
-    "",
-    `Requested by @${actor}. Original author: @${skill.author}.`
-  ].join("\n");
+  const title = `Move ${skill.id} to ${stage}`;
+  git("commit", "-m", title);
+  git("push", "-u", "origin", branch);
+  const body = `Moves \`${skill.path}/\` to \`${target}/\`.
+
+Requested by @${actor}.`;
   try {
     const pr = await gh.createPull(repo, branch, base, title, body);
     log(`opened ${pr.html_url}`);
-    summary(`Opened [#${pr.number}](${pr.html_url}) to promote \`${skill.id}\`.`);
+    summary(`Opened [#${pr.number}](${pr.html_url}).`);
   } catch (e) {
     const url = `https://github.com/${repo.owner}/${repo.repo}/compare/${base}...${encodeURIComponent(branch)}?expand=1&title=${encodeURIComponent(title)}`;
     warn(`pushed ${branch} but could not open the pull request (${e.message}). Open it here: ${url}`);
@@ -8075,11 +8458,13 @@ async function main() {
   const repo = parseRepo(process.env.GITHUB_REPOSITORY ?? "");
   const gh = new GitHub(token, { apiUrl: process.env.GITHUB_API_URL });
   const cfg = loadConfig();
-  const command = input("command") || (event().pull_request ? "check" : "index");
-  log(`skilet ${command} on ${repo.owner}/${repo.repo}`);
+  const ev = event();
+  const command = input("command") || (ev.pull_request ? "check" : "index");
+  log(`skillet ${command} on ${repo.owner}/${repo.repo}`);
   if (command === "check") return check(gh, repo, cfg);
   if (command === "index") return index(gh, repo, cfg);
+  if (command === "guard") return guard(gh, repo);
   if (command === "promote") return promote(gh, repo, cfg);
-  fail(`unknown command "${command}" (check, index or promote)`);
+  fail(`unknown command "${command}" (check, index, guard or promote)`);
 }
 main().catch((e) => fail(e.stack ?? String(e)));

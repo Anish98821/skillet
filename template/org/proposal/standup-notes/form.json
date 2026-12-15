@@ -1,0 +1,7 @@
+{
+  "fields": [
+    { "key": "git_author", "question": "Your git author name or email, as it appears in commits", "type": "string" },
+    { "key": "repos_dir", "question": "Folder that holds your repos", "type": "path", "default": "~/code" },
+    { "key": "notes_dir", "question": "Where should standup notes be saved?", "type": "path", "default": "~/Documents/standups" }
+  ]
+}

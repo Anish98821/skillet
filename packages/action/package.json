@@ -1,5 +1,5 @@
 {
-  "name": "@skilet/action",
+  "name": "@skillet/action",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -7,6 +7,6 @@
     "build": "esbuild src/main.ts --bundle --platform=node --target=node22 --format=cjs --outfile=../../action/index.cjs --legal-comments=none"
   },
   "dependencies": {
-    "@skilet/core": "workspace:*"
+    "@skillet/core": "workspace:*"
   }
 }
