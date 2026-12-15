@@ -2,7 +2,7 @@
 
 Decisions I made to keep going, and things only you can decide. The v2 design (2026-12-15) is in DESIGN.md and supersedes items 4, 7 and 8.
 
-1. **Name.** Changed to **Skillet** (double l) on 2026-12-15. Still open: the npm package name (`skillet` is taken; `skilletcli`, `claude-skillet` and scoped `@<scope>/skillet` are free). See DESIGN.md.
+1. **Name.** Changed to **Skillet** (double l) on 2026-12-15. npm package: `skilletcli` (decided 2026-12-15). See DESIGN.md.
 2. **Going public.** Everything is private. Other orgs can't use the action while the repo is private (only your own repos can, because Actions access is set to "user"). Distribution needs: a public repo, an npm publish of `skilet`, a VS Code Marketplace publisher (`anish98821` is assumed) plus Open VSX.
 3. **License.** I assumed MIT, the same as taskdir.
 4. **Self-votes.** Settled in v2: votes are 👍 reactions, which list users, so the author's vote is skipped.

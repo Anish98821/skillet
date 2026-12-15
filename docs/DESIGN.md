@@ -90,7 +90,36 @@ Skills install into `.claude/skills/` in the project. `init` adds that folder to
 | `skillet config <skill>`      | Asks the template questions again. |
 | `skillet opt-out <skill>`     | Skips a recommended skill in this project. |
 
+Every command also takes `--json` and `--answers`; see "Agent use" below.
+
 Later: usage hooks (`try` reports which skills actually get used), notifications (Slack/Teams webhooks from the Action), and the VS Code extension rebuilt on this CLI.
+
+## Agent use
+
+Most of the time, an agent runs skillet for the user, not the user at a terminal. So the CLI must never wait on a prompt an agent can't answer, and template questions have to reach the person.
+
+**The CLI never blocks:**
+- With no TTY, or with `--json`, skillet never prompts. If a command needs template answers, it installs everything that doesn't need them, then exits with code **3** ("needs input") and prints the open questions as JSON:
+  ```json
+  { "status": "needs_input",
+    "questions": [
+      { "skill": "demo-video", "key": "save_dir", "question": "Where should demo videos be saved?",
+        "type": "path", "default": "~/Videos/demos" } ] }
+  ```
+- The agent passes the answers back with `skillet config demo-video --set save_dir=D:/clips`, or for many at once, `skillet init --answers answers.json` (`{ "demo-video": { "save_dir": "D:/clips" } }`).
+- Each command's `--json` output is stable and documented. Errors are JSON too, with a `code` an agent can branch on (`not_initialized`, `not_admin`, `unknown_skill`, `needs_input`, …).
+- Any command that opens a PR or casts a vote prints what it will do, then does it only with `--yes`. Without `--yes` and with no TTY, it stops with `confirm_required`.
+
+**The `skillet` skill** teaches agents all of this:
+- It ships inside the CLI package, so it always matches the installed version. It isn't stored in the org repo.
+- It's installed at user level (`~/.claude/skills/skillet/`) the first time skillet runs, before `init`, so an agent can already use it to set up a project. `sync` updates it. This is the one skill that isn't project-local, because it's the same for every project.
+- What it tells the agent:
+  - **Ask the user every template question.** Show the question and default text exactly, and batch questions per skill. Never make up an answer or quietly accept a default. Use a default only if the user says to.
+  - Don't vote, propose, contribute or promote without the user saying so, and say what will happen before passing `--yes`.
+  - When the user wants something a skill might do, run `skillet list` first and suggest trying a match before writing a new skill.
+  - After the user has used a skill they tried for a while, ask whether they want to vote for it.
+  - In a repo with a `.skillet` file but no installed skills, offer to run `skillet init`.
+- A one-line pointer in the README and in `skillet --help` ("agents: read ~/.claude/skills/skillet/SKILL.md") helps an agent that runs skillet before it ever sees the skill.
 
 ## Votes
 
@@ -107,11 +136,11 @@ Later: usage hooks (`try` reports which skills actually get used), notifications
 
 ## What carries over from v1
 
-- **Kept:** the core library (skill scanning, installer, GitHub client), the Action's check and index steps, and the vote and discussion code (switched to reactions).
+- **Kept:** the core library (skill scanning, installer, GitHub client), the Action's check and index steps, the vote and discussion code (switched to reactions), and v1's `skilet` skill (`template/org/skilet/`) as the starting point for the new `skillet` skill, which moves into the CLI package.
 - **Changed:** the repo layout (stages and projects), promotion (now a folder move), and install (project-local and templated).
 - **Dropped:** personal repos and `follow`.
 - **Later:** the VS Code extension.
 
 ## Name
 
-**Skillet** (double l, decided 2026-12-15). The CLI command is `skillet`. The plain npm names are taken: `skillet` is an unrelated package, and so are `skillet-cli` and `skillet-ai`. `skilletcli` and `claude-skillet` are free, and a scoped `@<scope>/skillet` always works. The command name doesn't depend on the package name. The GitHub users `skillet` and `skillet-dev` are taken. The rename happens as part of the v2 rework.
+**Skillet** (double l, decided 2026-12-15). The npm package is **`skilletcli`** (`npm i -g skilletcli`), because plain `skillet` is an unrelated package. The command is `skillet`. The VS Code extension id will be `anish98821.skillet`. The GitHub users `skillet` and `skillet-dev` are taken, which only matters if the repo moves to its own org. The rename happens as part of the v2 rework.
