@@ -1,4 +1,4 @@
-import { parse as parseYaml } from "yaml";
+import { parse as parseYaml, parseDocument } from "yaml";
 
 export interface SkillDoc {
   frontmatter: Record<string, unknown>;
@@ -43,4 +43,24 @@ export function checkFrontmatter(fm: Record<string, unknown>, folder: string): s
   if (typeof desc !== "string" || !desc.trim()) out.push('frontmatter needs a "description"');
   else if (desc.length > MAX_DESCRIPTION) out.push(`description is over ${MAX_DESCRIPTION} characters`);
   return out;
+}
+
+/** `metadata.author` from a skill's frontmatter, lowercased, or null. */
+export function skillAuthor(fm: Record<string, unknown>): string | null {
+  const meta = fm.metadata;
+  if (meta == null || typeof meta !== "object" || Array.isArray(meta)) return null;
+  const a = (meta as Record<string, unknown>).author;
+  return typeof a === "string" && a.trim() ? a.trim().toLowerCase() : null;
+}
+
+/** Set `metadata.author` in a SKILL.md, keeping the rest of the file as written. */
+export function withAuthor(text: string, login: string): string {
+  const src = text.replace(/^\uFEFF/, "");
+  const m = FENCE.exec(src);
+  if (!m) throw new Error("missing YAML frontmatter (--- ... ---)");
+  const doc = parseDocument(m[1]);
+  doc.setIn(["metadata", "author"], login);
+  const eol = src.includes("\r\n") ? "\r\n" : "\n";
+  const yaml = String(doc).replace(/\n$/, "").replace(/\r?\n/g, eol);
+  return `---${eol}${yaml}${eol}---${eol}${m[2]}`;
 }

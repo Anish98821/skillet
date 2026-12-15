@@ -1,81 +1,34 @@
-import type { Catalog, CatalogEntry, CommonsConfig, SkillRecord, VoteMap } from "./types.js";
+import { STAGES, type Catalog, type CatalogEntry, type SkillRecord, type SkilletConfig, type VoteMap } from "./types.js";
 
 export const CATALOG_FILE = "catalog.json";
-export const MARKETPLACE_FILE = ".claude-plugin/marketplace.json";
-/** Plugin that bundles every org skill. Enable `org@<marketplace>` to give everyone the org set. */
-export const ORG_PLUGIN = "org";
 
-export function pluginName(skill: Pick<SkillRecord, "tier" | "author" | "name">): string {
-  return skill.tier === "org" ? ORG_PLUGIN : `${skill.author}--${skill.name}`;
+export function toEntry(s: SkillRecord, votes: VoteMap, ready: number): CatalogEntry {
+  const v = votes[s.id];
+  const count = v?.votes ?? 0;
+  return { ...s, votes: count, discussion: v?.discussion ?? null, ready: s.stage === "proposal" && count >= ready };
 }
 
-export function buildCatalog(skills: SkillRecord[], votes: VoteMap, cfg: CommonsConfig, now = new Date()): Catalog {
-  const entries: CatalogEntry[] = skills.map((s) => {
-    const v = votes[s.id];
-    const count = v?.votes ?? 0;
-    return {
-      id: s.id,
-      tier: s.tier,
-      author: s.author,
-      name: s.name,
-      description: s.description,
-      path: s.path,
-      files: s.files,
-      plugin: pluginName(s),
-      votes: count,
-      discussion: v?.discussion ?? null,
-      candidate: s.tier === "community" && count >= cfg.promotion.minVotes,
-    };
+/** Org skills first, then projects; inside each, mandated → proposal, then votes, then name. */
+export function sortEntries(entries: CatalogEntry[]): CatalogEntry[] {
+  return entries.sort((a, b) => {
+    if (a.scope !== b.scope) return a.scope === "org" ? -1 : b.scope === "org" ? 1 : a.scope.localeCompare(b.scope);
+    return STAGES.indexOf(b.stage) - STAGES.indexOf(a.stage) || b.votes - a.votes || a.name.localeCompare(b.name);
   });
-  entries.sort((a, b) => (a.tier === b.tier ? b.votes - a.votes || a.id.localeCompare(b.id) : a.tier === "org" ? -1 : 1));
+}
+
+export function buildCatalog(skills: SkillRecord[], votes: VoteMap, cfg: SkilletConfig, projects: string[], now = new Date()): Catalog {
   return {
-    version: 1,
+    version: 2,
     name: cfg.name,
-    displayName: cfg.displayName,
-    description: cfg.description,
     generatedAt: now.toISOString(),
-    promotion: { minVotes: cfg.promotion.minVotes },
-    skills: entries,
+    votes: { ready: cfg.votes.ready },
+    projects: [...projects].sort(),
+    skills: sortEntries(skills.map((s) => toEntry(s, votes, cfg.votes.ready))),
   };
 }
 
-/** A Claude Code plugin marketplace: one plugin per community skill, one `org` plugin for the org set. */
-export function buildMarketplace(skills: SkillRecord[], cfg: CommonsConfig) {
-  const org = skills.filter((s) => s.tier === "org").sort((a, b) => a.name.localeCompare(b.name));
-  const community = skills.filter((s) => s.tier === "community").sort((a, b) => a.id.localeCompare(b.id));
-  const plugins: Record<string, unknown>[] = [];
-  if (org.length) {
-    plugins.push({
-      name: ORG_PLUGIN,
-      description: `Skills adopted by ${cfg.displayName}: ${org.map((s) => s.name).join(", ")}`,
-      source: "./org",
-      strict: false,
-      skills: org.map((s) => `./${s.name}`),
-      category: "org",
-    });
-  }
-  for (const s of community) {
-    const authorDir = s.path.split("/")[1];
-    plugins.push({
-      name: pluginName(s),
-      description: s.description,
-      author: { name: s.author },
-      source: `./skills/${authorDir}`,
-      strict: false,
-      skills: [`./${s.name}`],
-      category: "community",
-    });
-  }
-  return {
-    name: cfg.name,
-    owner: { name: cfg.displayName },
-    metadata: { description: cfg.description },
-    plugins,
-  };
-}
-
-export function promotionCandidates(catalog: Catalog): CatalogEntry[] {
-  return catalog.skills.filter((s) => s.candidate);
+export function readyToPromote(catalog: Catalog): CatalogEntry[] {
+  return catalog.skills.filter((s) => s.ready);
 }
 
 /** Stable JSON for files written to the repo, so unchanged content gives no diff. */
@@ -88,3 +41,32 @@ export function catalogFingerprint(catalog: Catalog): string {
   const { generatedAt: _ignored, ...rest } = catalog;
   return JSON.stringify(rest);
 }
+
+export function parseCatalog(text: string): Catalog | null {
+  try {
+    const c = JSON.parse(text) as Catalog;
+    return c && c.version === 2 && Array.isArray(c.skills) ? c : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Skills the commons offers to one project: the org's plus the project's own. A project skill wins over an org skill with the same name. */
+export function skillsForProject<T extends Pick<CatalogEntry, "scope" | "name">>(entries: T[], project: string): T[] {
+  const own = entries.filter((e) => e.scope === project);
+  const names = new Set(own.map((e) => e.name));
+  return [...entries.filter((e) => e.scope === "org" && !names.has(e.name)), ...own];
+}
+
+/** Find a skill by id (`org/x`, `project/x`) or bare name among the given entries. */
+export function findSkill<T extends Pick<CatalogEntry, "id" | "name">>(entries: T[], query: string): T {
+  const q = query.trim().toLowerCase();
+  const exact = entries.find((s) => s.id === q);
+  if (exact) return exact;
+  const byName = entries.filter((s) => s.name === q);
+  if (byName.length === 1) return byName[0];
+  if (byName.length > 1) throw new SkillNotFound(`"${query}" is ambiguous: ${byName.map((s) => s.id).join(", ")}`);
+  throw new SkillNotFound(`no skill "${query}"`);
+}
+
+export class SkillNotFound extends Error {}

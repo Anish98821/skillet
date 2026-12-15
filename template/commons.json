@@ -1,8 +1,0 @@
-{
-  "name": "commons",
-  "displayName": "Skilet",
-  "description": "Claude skills shared by the team",
-  "maintainers": [],
-  "promotion": { "minVotes": 5 },
-  "discussions": { "category": "Show and tell" }
-}

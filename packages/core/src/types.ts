@@ -1,43 +1,67 @@
-export type Tier = "org" | "community";
+/** Stages a skill moves through, lowest first. */
+export const STAGES = ["proposal", "recommended", "mandated"] as const;
+export type Stage = (typeof STAGES)[number];
 
-/** A skill as found in a commons repo. */
-export interface SkillRecord {
-  /** `org/<skill>` for org skills, `<author>/<skill>` for community skills. */
-  id: string;
-  tier: Tier;
-  /** GitHub login of the author (community) or "org". */
-  author: string;
-  /** Skill name, equal to its folder name and the SKILL.md `name`. */
-  name: string;
-  description: string;
-  /** Repo-relative folder, POSIX separators, no trailing slash. */
-  path: string;
-  /** Repo-relative paths of every file in the skill folder. */
-  files: string[];
-  frontmatter: Record<string, unknown>;
+export const isStage = (s: string): s is Stage => (STAGES as readonly string[]).includes(s);
+
+/** `org`, or a project id. */
+export type Scope = string;
+export const ORG_SCOPE = "org";
+
+export type FieldType = "string" | "path" | "choice" | "boolean";
+
+/** One question in a skill's form.json. */
+export interface FormField {
+  /** Placeholder name: `{{key}}` in the skill's files. */
+  key: string;
+  question: string;
+  type: FieldType;
+  default?: string;
+  options?: string[];
+  /** Defaults to true. An optional field can be answered with an empty value. */
+  required: boolean;
+  help?: string;
 }
 
 export interface Problem {
   /** Repo-relative path the problem is about. */
   path: string;
   message: string;
+  /** Warnings are reported but don't block anything. */
+  warning?: boolean;
 }
 
-export interface CommonsConfig {
-  /** Marketplace name (kebab-case). Used as `<plugin>@<name>` in Claude Code. */
+/** A skill as found in the org repo. */
+export interface SkillRecord {
+  /** `<scope>/<name>`, like `org/demo-video` or `payments-api/release-notes`. Stays the same across stages. */
+  id: string;
+  scope: Scope;
   name: string;
-  displayName: string;
+  stage: Stage;
   description: string;
-  /** GitHub logins allowed to change org/ and repo files. */
-  maintainers: string[];
-  promotion: {
-    /** Upvotes on a skill's discussion needed to become a promotion candidate. */
-    minVotes: number;
-  };
-  discussions: {
+  /** GitHub login from `metadata.author` in SKILL.md, lowercased, or null. */
+  author: string | null;
+  /** Repo-relative folder, POSIX separators. */
+  path: string;
+  /** Git tree sha of the folder, when known. Changes only when the folder's files do. */
+  sha: string | null;
+  /** Repo-relative paths of every file in the folder. */
+  files: string[];
+  form: FormField[];
+}
+
+export interface SkilletConfig {
+  name: string;
+  /** GitHub logins that can promote, demote, and change repo files. Lowercased. */
+  admins: string[];
+  votes: {
+    /** Votes at which a proposal is listed as ready to promote. */
+    ready: number;
     /** Discussion category holding one thread per skill. */
     category: string;
   };
+  /** Revert changes to recommended/, mandated/ and repo files that no admin merged or approved. */
+  guard: boolean;
   limits: {
     maxFilesPerSkill: number;
     maxBytesPerSkill: number;
@@ -49,29 +73,20 @@ export interface DiscussionRef {
   url: string;
 }
 
-export interface CatalogEntry {
-  id: string;
-  tier: Tier;
-  author: string;
-  name: string;
-  description: string;
-  path: string;
-  files: string[];
-  /** Plugin name in the generated marketplace. */
-  plugin: string;
+export interface CatalogEntry extends SkillRecord {
   votes: number;
   discussion: DiscussionRef | null;
-  /** Community skill with enough votes to be considered for org. */
-  candidate: boolean;
+  /** A proposal with at least `votes.ready` votes. */
+  ready: boolean;
 }
 
 export interface Catalog {
-  version: 1;
+  version: 2;
   name: string;
-  displayName: string;
-  description: string;
   generatedAt: string;
-  promotion: { minVotes: number };
+  votes: { ready: number };
+  /** Project ids that have a folder under projects/. */
+  projects: string[];
   skills: CatalogEntry[];
 }
 

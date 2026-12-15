@@ -5,227 +5,396 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   buildCatalog,
-  buildMarketplace,
   checkChange,
+  countVotes,
+  discussionMarker,
+  emptyLock,
+  ensureSelfSkill,
+  findProject,
   findSkill,
+  guardVerdict,
   installSkill,
   InstallConflict,
-  listInstalled,
+  locate,
   markerId,
-  discussionMarker,
+  normalizeAnswer,
   parseConfig,
+  parseForm,
+  parseProjectFile,
   parseRepo,
   parseSkillMd,
-  publishPlan,
+  planSync,
+  protectedChanges,
   readLocalSkill,
-  removeSkill,
+  renderFiles,
   scanRepo,
-  searchSkills,
+  skillAuthor,
+  skillsForProject,
+  stampAuthor,
+  syncGitignore,
+  toEntry,
+  toQuestions,
+  uninstallSkill,
+  updateGitignore,
+  gitignoreBlock,
+  valuesHash,
+  withAuthor,
+  type BaseSkill,
+  type CatalogEntry,
   type RepoFile,
-} from "@skilet/core";
+} from "@skillet/core";
 
-const md = (name: string, description = `Does ${name} things`) => `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n`;
+const md = (name: string, extra = "", body = "") =>
+  `---\nname: ${name}\ndescription: Does ${name} things\n${extra}---\n\n# ${name}\n${body}`;
 
+const enc = new TextEncoder();
 function repo(files: Record<string, string>) {
   const list: RepoFile[] = Object.entries(files).map(([path, text]) => ({ path, size: text.length }));
-  return { list, read: async (p: string) => files[p] };
+  return { list, read: async (p: string) => enc.encode(files[p]) };
 }
 
-const cfg = parseConfig(JSON.stringify({ name: "acme", displayName: "Acme", maintainers: ["Boss"], promotion: { minVotes: 2 } }));
+const cfg = parseConfig(JSON.stringify({ name: "Acme", admins: ["Boss"], votes: { ready: 2 } }));
+
+const demoForm = JSON.stringify({
+  fields: [
+    { key: "save_dir", question: "Where should demo videos be saved?", type: "path", default: "~/Videos" },
+    { key: "quality", question: "Quality?", type: "choice", options: ["720p", "1080p"], default: "1080p" },
+  ],
+});
+const demoMd = md("demo-video", "metadata:\n  author: Alice\n", "Save to {{save_dir}} at {{ quality }}.\n");
 
 describe("frontmatter", () => {
-  it("parses a skill file", () => {
-    const d = parseSkillMd("﻿" + md("report-gen"));
-    expect(d.frontmatter.name).toBe("report-gen");
-    expect(d.body).toContain("# report-gen");
+  it("parses a skill file with a BOM", () => {
+    expect(parseSkillMd("\uFEFF" + md("report-gen")).frontmatter.name).toBe("report-gen");
   });
-  it("rejects a file without a header", () => {
-    expect(() => parseSkillMd("# hi")).toThrow(/frontmatter/);
-  });
-  it("handles CRLF", () => {
-    expect(parseSkillMd(md("a").replace(/\n/g, "\r\n")).frontmatter.name).toBe("a");
+  it("reads and writes metadata.author", () => {
+    expect(skillAuthor(parseSkillMd(demoMd).frontmatter)).toBe("alice");
+    const stamped = withAuthor(md("x"), "bob");
+    expect(skillAuthor(parseSkillMd(stamped).frontmatter)).toBe("bob");
+    expect(stamped).toContain("# x");
+    const crlf = withAuthor(md("x").replace(/\n/g, "\r\n"), "bob");
+    expect(crlf).toContain("\r\n");
+    expect(skillAuthor(parseSkillMd(crlf).frontmatter)).toBe("bob");
   });
 });
 
 describe("config", () => {
-  it("fills defaults and lowercases maintainers", () => {
-    expect(cfg.maintainers).toEqual(["boss"]);
-    expect(cfg.discussions.category).toBe("Show and tell");
+  it("fills defaults and lowercases admins", () => {
+    expect(cfg.admins).toEqual(["boss"]);
+    expect(cfg.votes.category).toBe("Show and tell");
+    expect(cfg.guard).toBe(true);
   });
-  it("rejects a bad name", () => {
-    expect(() => parseConfig('{"name":"Not Kebab"}')).toThrow(/kebab/);
+  it("rejects a bad threshold", () => {
+    expect(() => parseConfig('{"votes":{"ready":0}}')).toThrow(/ready/);
+  });
+});
+
+describe("layout", () => {
+  it("locates org and project skills", () => {
+    expect(locate("org/mandated/tidy/SKILL.md")).toMatchObject({ kind: "skill", scope: "org", stage: "mandated", id: "org/tidy" });
+    expect(locate("projects/api/proposal/x/a/b.md")).toMatchObject({ kind: "skill", scope: "api", stage: "proposal", dir: "projects/api/proposal/x" });
+    expect(locate("projects/api/README.md").kind).toBe("readme");
+    expect(locate("org/drafts/x/SKILL.md").kind).toBe("misplaced");
+    expect(locate("projects/org/proposal/x/SKILL.md").kind).toBe("misplaced");
+    expect(locate("projects/Bad_Name/proposal/x/SKILL.md").kind).toBe("misplaced");
+    expect(locate("skillet.json").kind).toBe("repo");
+  });
+});
+
+describe("forms", () => {
+  it("parses fields and checks defaults", () => {
+    const { fields, problems } = parseForm(demoForm);
+    expect(problems).toEqual([]);
+    expect(fields[0]).toMatchObject({ key: "save_dir", type: "path", required: true, default: "~/Videos" });
+  });
+  it("reports bad fields", () => {
+    const { problems } = parseForm(JSON.stringify({ fields: [{ key: "Bad" }, { key: "a", question: "?", type: "choice" }, { key: "b", question: "?", type: "choice", options: ["x"], default: "y" }] }));
+    expect(problems).toHaveLength(3);
+  });
+  it("normalizes answers", () => {
+    const [path, choice] = parseForm(demoForm).fields;
+    expect(normalizeAnswer(choice, "1080P")).toEqual({ value: "1080p" });
+    expect("error" in normalizeAnswer(choice, "4k")).toBe(true);
+    expect(normalizeAnswer(path, "~/x")).toMatchObject({ value: expect.stringMatching(/\/x$/) });
+    expect("error" in normalizeAnswer(path, "relative/dir")).toBe(true);
+    expect(normalizeAnswer({ key: "b", question: "?", type: "boolean", required: true }, "Yes")).toEqual({ value: "true" });
+    expect(normalizeAnswer({ key: "s", question: "?", type: "string", required: false }, "  ")).toEqual({ value: "" });
+  });
+  it("renders text files only, leaving unknown placeholders", () => {
+    const out = renderFiles(
+      [
+        { rel: "SKILL.md", content: enc.encode("a {{save_dir}} b {{ other }}") },
+        { rel: "img.bin", content: new Uint8Array([0, 1, 2]) },
+      ],
+      { save_dir: "D:/clips" },
+    );
+    expect(new TextDecoder().decode(out[0].content)).toBe("a D:/clips b {{ other }}");
+    expect(out[1].content).toEqual(new Uint8Array([0, 1, 2]));
   });
 });
 
 describe("scanRepo", () => {
-  it("finds org and community skills and reports bad ones", async () => {
-    const { list, read } = repo({
-      "README.md": "x",
-      "org/report-gen/SKILL.md": md("report-gen"),
-      "skills/Anish/tidy/SKILL.md": md("tidy"),
-      "skills/Anish/tidy/scripts/run.sh": "echo",
-      "skills/anish/broken/SKILL.md": "no header",
-      "skills/anish/mismatch/SKILL.md": md("other"),
-      "skills/anish/nomd/notes.txt": "x",
-      "skills/stray.md": "ignored",
+  it("reads skills with forms, authors and stages", async () => {
+    const r = repo({
+      "org/mandated/demo-video/SKILL.md": demoMd,
+      "org/mandated/demo-video/form.json": demoForm,
+      "projects/api/proposal/notes/SKILL.md": md("notes"),
     });
-    const { skills, problems } = await scanRepo(list, read, cfg);
-    expect(skills.map((s) => s.id)).toEqual(["org/report-gen", "anish/tidy"]);
-    expect(skills[1].files).toEqual(["skills/Anish/tidy/SKILL.md", "skills/Anish/tidy/scripts/run.sh"]);
-    expect(problems.map((p) => p.path).sort()).toEqual([
-      "skills/anish/broken/SKILL.md",
-      "skills/anish/mismatch/SKILL.md",
-      "skills/anish/nomd",
-    ]);
+    const { skills, problems } = await scanRepo(r.list, r.read, cfg);
+    expect(problems).toEqual([]);
+    expect(skills.map((s) => s.id)).toEqual(["org/demo-video", "api/notes"]);
+    expect(skills[0]).toMatchObject({ stage: "mandated", author: "alice", form: [{ key: "save_dir" }, { key: "quality" }] });
   });
-  it("enforces size limits", async () => {
-    const small = parseConfig('{"limits":{"maxBytesPerSkill":10}}');
-    const { list, read } = repo({ "skills/a/b/SKILL.md": md("b") });
-    const { problems } = await scanRepo(list, read, small);
-    expect(problems[0].message).toMatch(/limit/);
+  it("rejects unused form fields and warns on undeclared placeholders", async () => {
+    const r = repo({
+      "org/proposal/a/SKILL.md": md("a", "", "{{x}}"),
+      "org/proposal/a/form.json": JSON.stringify({ fields: [{ key: "y", question: "?" }] }),
+      "org/proposal/b/SKILL.md": md("b", "", "{{x}}"),
+    });
+    const { skills, problems } = await scanRepo(r.list, r.read, cfg);
+    expect(skills.map((s) => s.id)).toEqual(["org/b"]);
+    expect(problems.find((p) => !p.warning)?.message).toMatch(/"y" isn't used/);
+    expect(problems.find((p) => p.warning)?.message).toMatch(/\{\{x\}\} has no field/);
+  });
+  it("rejects a skill in two stages", async () => {
+    const r = repo({ "org/proposal/a/SKILL.md": md("a"), "org/mandated/a/SKILL.md": md("a") });
+    const { skills, problems } = await scanRepo(r.list, r.read, cfg);
+    expect(skills).toEqual([]);
+    expect(problems).toHaveLength(2);
+  });
+  it("rejects a name that doesn't match the folder", async () => {
+    const r = repo({ "org/proposal/a/SKILL.md": md("b") });
+    expect((await scanRepo(r.list, r.read, cfg)).problems[0].message).toMatch(/must match its folder/);
   });
 });
 
-describe("catalog and marketplace", async () => {
-  const { list, read } = repo({
-    "org/report-gen/SKILL.md": md("report-gen"),
-    "skills/anish/tidy/SKILL.md": md("tidy"),
-    "skills/bo/tidy/SKILL.md": md("tidy", "Another tidy"),
-    "skills/bo/lint/SKILL.md": md("lint"),
-  });
-  const { skills } = await scanRepo(list, read, cfg);
-  const votes = {
-    "anish/tidy": { votes: 3, discussion: { number: 1, url: "u1" } },
-    "bo/lint": { votes: 1, discussion: { number: 2, url: "u2" } },
-  };
+function entry(id: string, stage: CatalogEntry["stage"], extra: Partial<CatalogEntry> = {}): CatalogEntry {
+  const [scope, name] = id.split("/");
+  return toEntry(
+    { id, scope, name, stage, description: "d", author: null, path: `x/${id}`, sha: `sha-${id}`, files: [], form: [], ...extra },
+    {},
+    2,
+  );
+}
 
-  it("orders org first, then by votes, and flags candidates", () => {
-    const c = buildCatalog(skills, votes, cfg, new Date(0));
-    expect(c.skills.map((s) => s.id)).toEqual(["org/report-gen", "anish/tidy", "bo/lint", "bo/tidy"]);
-    expect(c.skills.filter((s) => s.candidate).map((s) => s.id)).toEqual(["anish/tidy"]);
-    expect(c.skills[0].plugin).toBe("org");
-    expect(c.skills[1].plugin).toBe("anish--tidy");
+describe("catalog", () => {
+  it("marks ready proposals and sorts org first, then stage", async () => {
+    const r = repo({ "org/proposal/a/SKILL.md": md("a"), "org/mandated/b/SKILL.md": md("b"), "projects/api/recommended/c/SKILL.md": md("c") });
+    const { skills } = await scanRepo(r.list, r.read, cfg);
+    const cat = buildCatalog(skills, { "org/a": { votes: 2, discussion: { number: 1, url: "u" } } }, cfg, ["api"]);
+    expect(cat.skills.map((s) => s.id)).toEqual(["org/b", "org/a", "api/c"]);
+    expect(cat.skills.find((s) => s.id === "org/a")!.ready).toBe(true);
+  });
+  it("gives a project its own skill over the org's", () => {
+    const list = [entry("org/x", "mandated"), entry("org/y", "mandated"), entry("api/x", "proposal"), entry("web/z", "mandated")];
+    expect(skillsForProject(list, "api").map((e) => e.id)).toEqual(["org/y", "api/x"]);
+    expect(findSkill(list, "web/z").id).toBe("web/z");
+    expect(() => findSkill(list, "x")).toThrow(/ambiguous/);
+  });
+});
+
+describe("votes", () => {
+  it("counts distinct thumbs up without the author", () => {
+    expect(countVotes({ thumbsUp: ["alice", "bob", "carol"], thumbsUpCount: 3 }, ["Alice", null])).toBe(2);
+    expect(countVotes({ thumbsUp: ["bob"], thumbsUpCount: 150 }, [])).toBe(150);
+    expect(countVotes({ thumbsUp: ["bob", "eve"], thumbsUpCount: 2 }, [], (l) => l !== "eve")).toBe(1);
+  });
+  it("round-trips discussion markers", () => {
+    expect(markerId(`hi\n${discussionMarker("api/notes")}`)).toBe("api/notes");
+  });
+});
+
+describe("planSync", () => {
+  const form = parseForm(demoForm).fields;
+  const skills = [
+    entry("org/demo-video", "mandated", { form }),
+    entry("org/tidy", "recommended"),
+    entry("org/idea", "proposal"),
+    entry("api/notes", "recommended"),
+    entry("web/other", "mandated"),
+  ];
+
+  it("installs mandated and recommended, waits on questions", () => {
+    const plan = planSync(skills, "api", emptyLock("a/b", "api"), {});
+    expect(plan.install.map((i) => i.entry.id)).toEqual(["api/notes", "org/tidy"]);
+    expect(plan.waiting.map((w) => [w.entry.id, w.fields.map((f) => f.key)])).toEqual([["org/demo-video", ["save_dir", "quality"]]]);
   });
 
-  it("builds a marketplace with an org bundle and one plugin per community skill", () => {
-    const m = buildMarketplace(skills, cfg);
-    expect(m.name).toBe("acme");
-    expect(m.plugins[0]).toMatchObject({ name: "org", source: "./org", skills: ["./report-gen"], strict: false });
-    expect(m.plugins.find((p) => p.name === "bo--lint")).toMatchObject({ source: "./skills/bo", skills: ["./lint"] });
-    expect(m.plugins).toHaveLength(4);
+  it("installs a templated skill once answered, and re-renders when answers change", () => {
+    const values = { "org/demo-video": { save_dir: "D:/v", quality: "720p" } };
+    const lock = emptyLock("a/b", "api");
+    const plan = planSync(skills, "api", lock, values);
+    const demo = plan.install.find((i) => i.entry.id === "org/demo-video")!;
+    expect(demo.answers).toEqual({ save_dir: "D:/v", quality: "720p" });
+    lock.skills["demo-video"] = { id: "org/demo-video", stage: "mandated", sha: "sha-org/demo-video", valuesHash: demo.valuesHash, installedAt: "" };
+    expect(planSync(skills, "api", lock, values).unchanged.map((e) => e.id)).toContain("org/demo-video");
+    const changed = planSync(skills, "api", lock, { "org/demo-video": { save_dir: "E:/v", quality: "720p" } });
+    expect(changed.install.find((i) => i.entry.id === "org/demo-video")?.reason).toBe("answers");
   });
 
-  it("finds and searches skills", () => {
-    const c = buildCatalog(skills, votes, cfg);
-    expect(findSkill(c, "lint").id).toBe("bo/lint");
-    expect(() => findSkill(c, "tidy")).toThrow(/ambiguous/);
-    expect(findSkill(c, "BO/TIDY").id).toBe("bo/tidy");
-    expect(searchSkills(c, "another").map((s) => s.id)).toEqual(["bo/tidy"]);
+  it("honours opt-outs and tries, and removes what's no longer offered", () => {
+    const lock = emptyLock("a/b", "api");
+    lock.optOut = ["org/tidy"];
+    lock.tried = ["org/idea", "org/deleted"];
+    lock.skills["old"] = { id: "org/old", stage: "mandated", sha: "s", valuesHash: "h", installedAt: "" };
+    const plan = planSync(skills, "api", lock, {});
+    expect(plan.install.map((i) => i.entry.id)).toEqual(["org/idea", "api/notes"]);
+    expect(plan.remove).toEqual([{ name: "old", id: "org/old", reason: "gone" }]);
+    expect(plan.tried).toEqual(["org/idea"]);
+  });
+
+  it("updates when the folder changed, and keeps an old install while waiting on new questions", () => {
+    const lock = emptyLock("a/b", "api");
+    lock.skills["tidy"] = { id: "org/tidy", stage: "recommended", sha: "old", valuesHash: valuesHash([], {}), installedAt: "" };
+    lock.skills["demo-video"] = { id: "org/demo-video", stage: "mandated", sha: "old", valuesHash: "h", installedAt: "" };
+    const plan = planSync(skills, "api", lock, { "org/demo-video": { save_dir: "D:/v" } });
+    expect(plan.install.find((i) => i.entry.id === "org/tidy")?.reason).toBe("update");
+    expect(plan.waiting[0]).toMatchObject({ installed: true, fields: [{ key: "quality" }] });
+    expect(plan.remove).toEqual([]);
+  });
+
+  it("turns fields into questions with previous answers", () => {
+    const q = toQuestions({ id: "org/demo-video" }, form, { save_dir: "C:/old" });
+    expect(q[0]).toMatchObject({ skill: "org/demo-video", key: "save_dir", default: "~/Videos", previous: "C:/old" });
+    expect(q[1].options).toEqual(["720p", "1080p"]);
   });
 });
 
 describe("checkChange", () => {
-  it("lets authors change only their own folder", () => {
-    const ok = checkChange(["skills/anish/tidy/SKILL.md"], "Anish", cfg, []);
-    expect(ok.problems).toEqual([]);
-    expect(ok.selfServe).toBe(true);
+  const base = new Map<string, BaseSkill>([
+    ["org/mine", { id: "org/mine", stage: "proposal", author: "alice" }],
+    ["org/theirs", { id: "org/theirs", stage: "proposal", author: "bob" }],
+    ["org/core", { id: "org/core", stage: "mandated", author: "bob" }],
+  ]);
+  const head = async (files: Record<string, string>) => {
+    const r = repo(files);
+    return scanRepo(r.list, r.read, cfg);
+  };
+  const authored = (name: string, who: string) => md(name, `metadata:\n  author: ${who}\n`);
 
-    const bad = checkChange(["skills/bo/lint/SKILL.md", "org/x/SKILL.md", "README.md"], "anish", cfg, []);
-    expect(bad.problems).toHaveLength(3);
-    expect(bad.selfServe).toBe(false);
-  });
-  it("lets maintainers change anything, but not self-serve", () => {
-    const r = checkChange(["org/x/SKILL.md", "README.md"], "boss", cfg, []);
+  it("lets anyone add a proposal, and merges it", async () => {
+    const h = await head({ "org/proposal/new/SKILL.md": authored("new", "alice") });
+    const r = checkChange({ changed: ["org/proposal/new/SKILL.md"], author: "alice", cfg, base, head: h });
     expect(r.problems).toEqual([]);
-    expect(r.selfServe).toBe(false);
+    expect(r.selfServe).toBe(true);
   });
-  it("includes scan problems only for touched skills", () => {
-    const r = checkChange(["skills/anish/a/SKILL.md"], "anish", cfg, [
-      { path: "skills/anish/a/SKILL.md", message: "bad" },
-      { path: "skills/anish/ab", message: "other skill" },
+  it("refuses new skills outside proposal, and someone else's author name", async () => {
+    const h = await head({ "org/mandated/new/SKILL.md": authored("new", "alice"), "org/proposal/x/SKILL.md": authored("x", "bob") });
+    const r = checkChange({ changed: ["org/mandated/new/SKILL.md", "org/proposal/x/SKILL.md"], author: "alice", cfg, base, head: h });
+    expect(r.problems.map((p) => p.message).join("\n")).toMatch(/start in proposal[\s\S]*metadata.author is "bob"/);
+  });
+  it("sends edits to someone else's proposal to review", async () => {
+    const h = await head({ "org/proposal/theirs/SKILL.md": authored("theirs", "bob") });
+    const r = checkChange({ changed: ["org/proposal/theirs/SKILL.md"], author: "alice", cfg, base, head: h });
+    expect(r).toMatchObject({ problems: [], selfServe: false, reviewers: ["bob"], needsAdmin: false });
+  });
+  it("needs an admin for mandated edits and stage moves", async () => {
+    const edit = checkChange({ changed: ["org/mandated/core/SKILL.md"], author: "alice", cfg, base, head: await head({ "org/mandated/core/SKILL.md": authored("core", "bob") }) });
+    expect(edit).toMatchObject({ problems: [], needsAdmin: true, selfServe: false });
+    const move = await head({ "org/recommended/mine/SKILL.md": authored("mine", "alice") });
+    const changed = ["org/recommended/mine/SKILL.md", "org/proposal/mine/SKILL.md"];
+    expect(checkChange({ changed, author: "alice", cfg, base, head: move }).problems[0].message).toMatch(/only admins move/);
+    expect(checkChange({ changed, author: "boss", cfg, base, head: move })).toMatchObject({ problems: [], needsAdmin: true });
+  });
+  it("blocks repo files and misplaced files for non-admins", async () => {
+    const r = checkChange({ changed: ["skillet.json", "org/stuff.md"], author: "alice", cfg, base, head: await head({}) });
+    expect(r.problems.map((p) => p.path)).toEqual(["skillet.json", "org/stuff.md"]);
+  });
+  it("reports scan problems only for touched skills", async () => {
+    const h = await head({ "org/proposal/mine/SKILL.md": "no header", "org/proposal/other/SKILL.md": "no header" });
+    const r = checkChange({ changed: ["org/proposal/mine/SKILL.md"], author: "alice", cfg, base, head: h });
+    expect(r.problems.map((p) => p.path)).toEqual(["org/proposal/mine/SKILL.md"]);
+  });
+});
+
+describe("guard", () => {
+  it("finds protected paths", () => {
+    expect(protectedChanges(["catalog.json", "org/proposal/a/SKILL.md", "org/mandated/a/SKILL.md", ".github/workflows/x.yml", "projects/api/README.md"])).toEqual([
+      "org/mandated/a/SKILL.md",
+      ".github/workflows/x.yml",
     ]);
-    expect(r.problems.map((p) => p.message)).toEqual(["bad"]);
+  });
+  it("allows admin merges, approvals and pushes", () => {
+    expect(guardVerdict(cfg, { viaPull: true, mergedBy: "Boss" })).toMatch(/merged/);
+    expect(guardVerdict(cfg, { viaPull: true, mergedBy: "alice", approvedBy: ["boss"] })).toMatch(/approved/);
+    expect(guardVerdict(cfg, { viaPull: true, mergedBy: "alice", approvedBy: ["bob"] })).toBeNull();
+    expect(guardVerdict(cfg, { viaPull: false, pushedBy: "alice" })).toBeNull();
+    expect(guardVerdict(cfg, { viaPull: false, pushedBy: "boss" })).toMatch(/pushed/);
   });
 });
 
-describe("github helpers", () => {
-  it("parses repo refs", () => {
-    expect(parseRepo("https://github.com/acme/skills.git")).toEqual({ owner: "acme", repo: "skills" });
-    expect(parseRepo("acme/skills")).toEqual({ owner: "acme", repo: "skills" });
-    expect(() => parseRepo("nope")).toThrow();
+describe("project files", () => {
+  it("parses .skillet", () => {
+    expect(parseProjectFile('{"repo":"https://github.com/acme/skills","project":"api"}')).toEqual({ repo: "acme/skills", project: "api" });
+    expect(() => parseProjectFile('{"repo":"a/b","project":"org"}')).toThrow(/project/);
+    expect(parseRepo("acme/skills.git")).toEqual({ owner: "acme", repo: "skills" });
   });
-  it("round-trips the discussion marker", () => {
-    expect(markerId(`hello\n${discussionMarker("anish/tidy")}`)).toBe("anish/tidy");
-    expect(markerId("nothing")).toBeNull();
+  it("manages its own block in a .gitignore", () => {
+    const block = gitignoreBlock(["b", "a"], true);
+    expect(block).toMatch(/\/\.gitignore\n\/\.skillet-lock\.json\n\/\.\*\.tmp-\*\/\n\/a\/\n\/b\//);
+    const mine = "my-skill/\n";
+    const once = updateGitignore(mine, block);
+    expect(once.startsWith(mine)).toBe(true);
+    expect(updateGitignore(once, gitignoreBlock(["c"], false))).toBe(mine + "\n" + gitignoreBlock(["c"], false) + "\n");
   });
 });
 
-describe("installer and local skills", () => {
-  let home: string;
-  let project: string;
-  const prev = process.env.CLAUDE_CONFIG_DIR;
+describe("on disk", () => {
+  let dir: string;
+  const prevHome = process.env.SKILLET_HOME;
+  const prevClaude = process.env.CLAUDE_CONFIG_DIR;
   beforeEach(async () => {
-    home = await mkdtemp(join(tmpdir(), "skilet-home-"));
-    project = await mkdtemp(join(tmpdir(), "skilet-proj-"));
-    process.env.CLAUDE_CONFIG_DIR = home;
+    dir = await mkdtemp(join(tmpdir(), "skillet-"));
+    process.env.SKILLET_HOME = join(dir, "home");
+    process.env.CLAUDE_CONFIG_DIR = join(dir, "claude");
   });
   afterEach(async () => {
-    if (prev === undefined) delete process.env.CLAUDE_CONFIG_DIR;
-    else process.env.CLAUDE_CONFIG_DIR = prev;
-    await rm(home, { recursive: true, force: true });
-    await rm(project, { recursive: true, force: true });
+    process.env.SKILLET_HOME = prevHome;
+    process.env.CLAUDE_CONFIG_DIR = prevClaude;
+    await rm(dir, { recursive: true, force: true });
   });
 
-  const files = [
-    { rel: "SKILL.md", content: Buffer.from(md("tidy")) },
-    { rel: "scripts/run.sh", content: Buffer.from("echo hi") },
-  ];
-  const prov = { repo: "acme/commons", id: "anish/tidy", sha: "abc" };
-
-  it("installs, lists, reinstalls and removes", async () => {
-    const dir = await installSkill("user", "tidy", files, prov);
-    expect(existsSync(join(dir, "scripts/run.sh"))).toBe(true);
-    const listed = await listInstalled("user");
-    expect(listed).toHaveLength(1);
-    expect(listed[0].provenance?.id).toBe("anish/tidy");
-    await installSkill("user", "tidy", files.slice(0, 1), prov);
-    expect(existsSync(join(dir, "scripts/run.sh"))).toBe(false);
-    expect(await removeSkill("user", "tidy")).toBe(true);
-    expect(await listInstalled("user")).toEqual([]);
+  it("finds the project walking up", async () => {
+    await writeFile(join(dir, ".skillet"), '{"repo":"a/b","project":"api"}');
+    await mkdir(join(dir, "src", "deep"), { recursive: true });
+    expect(await findProject(join(dir, "src", "deep"))).toMatchObject({ project: "api", root: dir });
   });
 
-  it("refuses to clobber skills it did not install", async () => {
-    await mkdir(join(project, ".claude/skills/tidy"), { recursive: true });
-    await writeFile(join(project, ".claude/skills/tidy/SKILL.md"), md("tidy"));
-    await expect(installSkill("project", "tidy", files, prov, { projectDir: project })).rejects.toBeInstanceOf(InstallConflict);
-    await expect(removeSkill("project", "tidy", { projectDir: project })).rejects.toBeInstanceOf(InstallConflict);
-    const other = { ...prov, id: "bo/tidy" };
-    await installSkill("user", "tidy", files, prov);
-    await expect(installSkill("user", "tidy", files, other)).rejects.toThrow(/holds anish\/tidy/);
+  it("installs, refuses foreign folders, uninstalls, and keeps them out of git", async () => {
+    const lock = emptyLock("a/b", "api");
+    const files = [{ rel: "SKILL.md", content: enc.encode(md("x")) }];
+    await installSkill(dir, lock, "x", files);
+    lock.skills["x"] = { id: "org/x", stage: "mandated", sha: "s", valuesHash: "h", installedAt: "" };
+    expect(existsSync(join(dir, ".claude", "skills", "x", "SKILL.md"))).toBe(true);
+    await mkdir(join(dir, ".claude", "skills", "mine"), { recursive: true });
+    await expect(installSkill(dir, lock, "mine", files)).rejects.toBeInstanceOf(InstallConflict);
+    await syncGitignore(dir, lock);
+    const gi = await readFile(join(dir, ".claude", "skills", ".gitignore"), "utf8");
+    expect(gi).toContain("/x/");
+    expect(gi).toContain("/.gitignore");
+    expect(await uninstallSkill(dir, lock, "x")).toBe(true);
+    expect(existsSync(join(dir, ".claude", "skills", "x"))).toBe(false);
+    expect(await uninstallSkill(dir, lock, "mine")).toBe(false);
   });
 
-  it("refuses paths that escape the skill folder", async () => {
-    await expect(installSkill("user", "evil", [{ rel: "../../x", content: Buffer.from("") }], prov)).rejects.toThrow(/outside/);
+  it("reads a local skill as the repo check would, and stamps the author", async () => {
+    const sk = join(dir, "demo-video");
+    await mkdir(sk);
+    await writeFile(join(sk, "SKILL.md"), md("demo-video", "", "{{save_dir}} {{quality}}"));
+    await writeFile(join(sk, "form.json"), demoForm);
+    const local = await readLocalSkill(sk, cfg, "org");
+    expect(local.record).toMatchObject({ id: "org/demo-video", stage: "proposal" });
+    const stamped = stampAuthor(local.files, "alice").find((f) => f.rel === "SKILL.md")!;
+    expect(new TextDecoder().decode(stamped.content)).toContain("author: alice");
+    await writeFile(join(sk, "SKILL.md"), md("demo-video"));
+    await expect(readLocalSkill(sk, cfg, "org")).rejects.toThrow(/isn't used/);
   });
 
-  it("reads a local skill and plans a publish", async () => {
-    const dir = join(project, "tidy");
-    await mkdir(join(dir, "scripts"), { recursive: true });
-    await writeFile(join(dir, "SKILL.md"), md("tidy"));
-    await writeFile(join(dir, "scripts/run.sh"), "echo");
-    await writeFile(join(dir, ".skilet.json"), "{}");
-    const s = await readLocalSkill(dir, cfg);
-    expect(s.files.map((f) => f.rel)).toEqual(["SKILL.md", "scripts/run.sh"]);
-    const plan = publishPlan(s, "anish", ["skills/anish/tidy/old.md", "skills/anish/tidy/SKILL.md", "skills/anish/tidyx/SKILL.md"]);
-    expect(plan.files.map((f) => f.path)).toEqual(["skills/anish/tidy/SKILL.md", "skills/anish/tidy/scripts/run.sh"]);
-    expect(plan.remove).toEqual(["skills/anish/tidy/old.md"]);
-    expect((await readFile(join(dir, "SKILL.md"), "utf8")).length).toBeGreaterThan(0);
-  });
-
-  it("rejects a local skill whose name does not match its folder", async () => {
-    const dir = join(project, "wrong");
-    await mkdir(dir);
-    await writeFile(join(dir, "SKILL.md"), md("right"));
-    await expect(readLocalSkill(dir)).rejects.toThrow(/must match/);
+  it("installs its own skill once per version and leaves a user's own alone", async () => {
+    expect(await ensureSelfSkill(md("skillet"), "1.0.0")).toBeTruthy();
+    expect(await ensureSelfSkill(md("skillet"), "1.0.0")).toBeNull();
+    expect(await ensureSelfSkill(md("skillet"), "1.0.1")).toBeTruthy();
+    await rm(join(dir, "claude", "skills", "skillet", ".skillet-self.json"));
+    expect(await ensureSelfSkill(md("skillet"), "2.0.0")).toBeNull();
   });
 });

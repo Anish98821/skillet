@@ -30,21 +30,52 @@ export interface Discussion {
   url: string;
   title: string;
   body: string;
-  upvoteCount: number;
-  viewerHasUpvoted: boolean;
   closed: boolean;
+  /** Login of whoever opened it, lowercased; null for deleted users. */
+  author: string | null;
+  /** Logins that reacted 👍, lowercased (first 100). */
+  thumbsUp: string[];
+  /** Total 👍 count, which can exceed thumbsUp.length. */
+  thumbsUpCount: number;
+  viewerHasReacted: boolean;
 }
 
-export interface NewFile {
-  path: string;
-  content: Uint8Array;
-}
+/** A file for a new commit: new content, or an existing blob by sha (for moves). */
+export type NewFile = { path: string; content: Uint8Array } | { path: string; sha: string };
 
 type FetchLike = typeof fetch;
 
 /** Marker that ties a discussion to a skill id. */
-export const discussionMarker = (id: string) => `<!-- skilet:id=${id} -->`;
-const MARKER = /<!-- skilet:id=([^ ]+) -->/;
+export const discussionMarker = (id: string) => `<!-- skillet:id=${id} -->`;
+const MARKER = /<!-- skillet:id=([^ ]+) -->/;
+
+const DISCUSSION_FIELDS =
+  "id number url title body closed author{login} reactions(content:THUMBS_UP,first:100){totalCount nodes{user{login}}} reactionGroups{content viewerHasReacted}";
+
+function toDiscussion(n: any): Discussion {
+  return {
+    id: n.id,
+    number: n.number,
+    url: n.url,
+    title: n.title,
+    body: n.body,
+    closed: n.closed,
+    author: n.author?.login?.toLowerCase() ?? null,
+    thumbsUp: (n.reactions?.nodes ?? []).flatMap((r: any) => (r.user?.login ? [r.user.login.toLowerCase()] : [])),
+    thumbsUpCount: n.reactions?.totalCount ?? 0,
+    viewerHasReacted: !!n.reactionGroups?.find((g: any) => g.content === "THUMBS_UP")?.viewerHasReacted,
+  };
+}
+
+/** Votes on a discussion: distinct 👍 reactions, leaving out the given logins (the skill's author, the thread's opener). */
+export function countVotes(d: Pick<Discussion, "thumbsUp" | "thumbsUpCount">, exclude: (string | null | undefined)[], allowed?: (login: string) => boolean): number {
+  const skip = new Set(exclude.filter(Boolean).map((l) => l!.toLowerCase()));
+  const listed = new Set(d.thumbsUp);
+  let n = 0;
+  for (const l of listed) if (!skip.has(l) && (!allowed || allowed(l))) n++;
+  // Reactions past the first 100 aren't listed; count them as they are.
+  return n + Math.max(0, d.thumbsUpCount - d.thumbsUp.length);
+}
 export const markerId = (body: string) => MARKER.exec(body)?.[1] ?? null;
 
 /** Minimal GitHub REST + GraphQL client on top of fetch. */
@@ -62,7 +93,7 @@ export class GitHub {
       accept,
       authorization: `Bearer ${this.token}`,
       "x-github-api-version": "2022-11-28",
-      "user-agent": "skilet",
+      "user-agent": "skillet",
     };
   }
 
@@ -147,11 +178,11 @@ export class GitHub {
     let after: string | null = null;
     for (;;) {
       const d: any = await this.graphql(
-        `query($owner:String!,$repo:String!,$cat:ID!,$after:String){repository(owner:$owner,name:$repo){discussions(first:100,after:$after,categoryId:$cat){pageInfo{hasNextPage endCursor}nodes{id number url title body upvoteCount viewerHasUpvoted closed}}}}`,
+        `query($owner:String!,$repo:String!,$cat:ID!,$after:String){repository(owner:$owner,name:$repo){discussions(first:100,after:$after,categoryId:$cat){pageInfo{hasNextPage endCursor}nodes{${DISCUSSION_FIELDS}}}}}`,
         { owner: r.owner, repo: r.repo, cat: categoryId, after },
       );
       const page = d.repository.discussions;
-      out.push(...page.nodes);
+      out.push(...page.nodes.map(toDiscussion));
       if (!page.pageInfo.hasNextPage) return out;
       after = page.pageInfo.endCursor;
     }
@@ -165,17 +196,22 @@ export class GitHub {
     return d.createDiscussion.discussion;
   }
 
-  async getDiscussion(r: RepoRef, number: number): Promise<Discussion> {
-    const d = await this.graphql<{ repository: { discussion: Discussion } }>(
-      `query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){discussion(number:$n){id number url title body upvoteCount viewerHasUpvoted closed}}}`,
+  async getDiscussion(r: RepoRef, number: number): Promise<Discussion | null> {
+    const d = await this.graphql<{ repository: { discussion: unknown } }>(
+      `query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){discussion(number:$n){${DISCUSSION_FIELDS}}}}`,
       { owner: r.owner, repo: r.repo, n: number },
     );
-    return d.repository.discussion;
+    return d.repository.discussion ? toDiscussion(d.repository.discussion) : null;
   }
 
-  async setUpvote(subjectId: string, on: boolean): Promise<void> {
-    const m = on ? "addUpvote" : "removeUpvote";
-    await this.graphql(`mutation($id:ID!){${m}(input:{subjectId:$id}){clientMutationId}}`, { id: subjectId });
+  /** Add or remove the viewer's 👍 on a discussion (or any reactable). */
+  async setThumbsUp(subjectId: string, on: boolean): Promise<void> {
+    const m = on ? "addReaction" : "removeReaction";
+    await this.graphql(`mutation($id:ID!){${m}(input:{subjectId:$id,content:THUMBS_UP}){clientMutationId}}`, { id: subjectId });
+  }
+
+  async reopenDiscussion(id: string): Promise<void> {
+    await this.graphql(`mutation($id:ID!){reopenDiscussion(input:{discussionId:$id}){clientMutationId}}`, { id });
   }
 
   async closeDiscussion(id: string): Promise<void> {
@@ -199,6 +235,10 @@ export class GitHub {
     const parentCommit = await this.rest<{ tree: { sha: string } }>("GET", `${p}/git/commits/${parent}`);
     const tree: Record<string, unknown>[] = [];
     for (const f of files) {
+      if ("sha" in f) {
+        tree.push({ path: f.path, mode: "100644", type: "blob", sha: f.sha });
+        continue;
+      }
       const blob = await this.rest<{ sha: string }>("POST", `${p}/git/blobs`, {
         content: Buffer.from(f.content).toString("base64"),
         encoding: "base64",
@@ -214,5 +254,18 @@ export class GitHub {
 
   createPull(r: RepoRef, head: string, base: string, title: string, body: string): Promise<{ number: number; html_url: string }> {
     return this.rest("POST", `/repos/${r.owner}/${r.repo}/pulls`, { head, base, title, body });
+  }
+
+  /** Pull requests a commit belongs to. */
+  commitPulls(r: RepoRef, sha: string): Promise<{ number: number; merged_at: string | null; user: { login: string } | null }[]> {
+    return this.rest("GET", `/repos/${r.owner}/${r.repo}/commits/${sha}/pulls`);
+  }
+
+  getPull(r: RepoRef, n: number): Promise<{ number: number; merged_by: { login: string } | null; user: { login: string } | null; html_url: string }> {
+    return this.rest("GET", `/repos/${r.owner}/${r.repo}/pulls/${n}`);
+  }
+
+  pullReviews(r: RepoRef, n: number): Promise<{ state: string; user: { login: string } | null }[]> {
+    return this.rest("GET", `/repos/${r.owner}/${r.repo}/pulls/${n}/reviews?per_page=100`);
   }
 }

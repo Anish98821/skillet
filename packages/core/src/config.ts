@@ -1,42 +1,39 @@
-import type { CommonsConfig } from "./types.js";
+import type { SkilletConfig } from "./types.js";
 
-export const CONFIG_FILE = "commons.json";
+export const CONFIG_FILE = "skillet.json";
 
-export const DEFAULT_CONFIG: CommonsConfig = {
-  name: "commons",
-  displayName: "Skilet",
-  description: "Claude skills shared by the team",
-  maintainers: [],
-  promotion: { minVotes: 5 },
-  discussions: { category: "Show and tell" },
+export const DEFAULT_CONFIG: SkilletConfig = {
+  name: "Skillet",
+  admins: [],
+  votes: { ready: 5, category: "Show and tell" },
+  guard: true,
   limits: { maxFilesPerSkill: 50, maxBytesPerSkill: 1024 * 1024 },
 };
 
-const KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-
-export function parseConfig(text: string | null): CommonsConfig {
+export function parseConfig(text: string | null): SkilletConfig {
   if (text == null) return structuredClone(DEFAULT_CONFIG);
-  let raw: Partial<CommonsConfig>;
+  let raw: Partial<SkilletConfig>;
   try {
     raw = JSON.parse(text);
   } catch (e) {
     throw new Error(`${CONFIG_FILE}: invalid JSON (${(e as Error).message})`);
   }
-  const cfg: CommonsConfig = {
+  if (raw == null || typeof raw !== "object" || Array.isArray(raw)) throw new Error(`${CONFIG_FILE}: expected an object`);
+  const cfg: SkilletConfig = {
     ...DEFAULT_CONFIG,
     ...raw,
-    promotion: { ...DEFAULT_CONFIG.promotion, ...raw.promotion },
-    discussions: { ...DEFAULT_CONFIG.discussions, ...raw.discussions },
+    votes: { ...DEFAULT_CONFIG.votes, ...raw.votes },
     limits: { ...DEFAULT_CONFIG.limits, ...raw.limits },
-    maintainers: (raw.maintainers ?? []).map((m) => String(m).toLowerCase()),
+    admins: (raw.admins ?? []).map((m) => String(m).toLowerCase()),
+    guard: raw.guard ?? DEFAULT_CONFIG.guard,
   };
-  if (!KEBAB.test(cfg.name)) throw new Error(`${CONFIG_FILE}: "name" must be kebab-case, got "${cfg.name}"`);
-  if (!Number.isInteger(cfg.promotion.minVotes) || cfg.promotion.minVotes < 1) {
-    throw new Error(`${CONFIG_FILE}: "promotion.minVotes" must be a positive integer`);
+  if (typeof cfg.name !== "string" || !cfg.name.trim()) throw new Error(`${CONFIG_FILE}: "name" must be a non-empty string`);
+  if (!Number.isInteger(cfg.votes.ready) || cfg.votes.ready < 1) {
+    throw new Error(`${CONFIG_FILE}: "votes.ready" must be a positive integer`);
   }
   return cfg;
 }
 
-export function isMaintainer(cfg: CommonsConfig, login: string): boolean {
-  return cfg.maintainers.includes(login.toLowerCase());
+export function isAdmin(cfg: SkilletConfig, login: string | null | undefined): boolean {
+  return !!login && cfg.admins.includes(login.toLowerCase());
 }
