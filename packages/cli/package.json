@@ -1,16 +1,17 @@
 {
-  "name": "skilet",
-  "version": "0.1.0",
-  "description": "Share, try and vote on Claude skills through a GitHub commons repo",
+  "name": "skilletcli",
+  "version": "0.2.0",
+  "description": "The team's Claude skills from one GitHub repo: propose, try, vote, promote, with per-person templates",
   "license": "MIT",
   "type": "module",
-  "bin": { "skilet": "dist/skilet.cjs" },
-  "files": ["dist"],
+  "bin": { "skillet": "dist/skillet.cjs" },
+  "files": ["dist", "skill"],
   "engines": { "node": ">=20" },
+  "keywords": ["claude", "claude-code", "skills", "agent-skills"],
   "scripts": {
     "build": "node build.mjs"
   },
   "devDependencies": {
-    "@skilet/core": "workspace:*"
+    "@skillet/core": "workspace:*"
   }
 }

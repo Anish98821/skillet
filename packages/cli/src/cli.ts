@@ -1,430 +1,180 @@
-import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
-import {
-  CONFIG_FILE,
-  downloadSkill,
-  findSkill,
-  GitHub,
-  installSkill,
-  listInstalled,
-  liveVotes,
-  loadCatalog,
-  loadUserConfig,
-  parseConfig,
-  parseRepo,
-  publishPlan,
-  readLocalSkill,
-  removeSkill,
-  repoString,
-  saveUserConfig,
-  searchSkills,
-  SET_NAME,
-  type CatalogEntry,
-  type InstalledSkill,
-  type RemoteCatalog,
-  type Scope,
-  type SetItem,
-  type TreeEntry,
-} from "@skilet/core";
+import { ensureSelfSkill, GitHubError } from "@skillet/core";
+import skillMd from "../skill/SKILL.md";
+import * as cmd from "./commands.js";
+import { CliError, describeQuestions, EXIT, makeIo, usage } from "./io.js";
 
 declare const VERSION: string;
 
-const HELP = `skilet — share and try Claude skills through a commons repo
+const HELP = `skillet: the team's Claude skills, from one GitHub repo
 
-  skilet follow <owner/repo>        add a commons repo (first one is the default)
-  skilet unfollow <owner/repo>
-  skilet repos                      list followed repos
+Set up
+  skillet init [project] [--repo owner/repo]   write .skillet and install this project's skills
+  skillet sync                                 pull updates, ask any new questions
 
-  skilet list [--org|--community]   skills in the commons
-  skilet search <words>
-  skilet show <id>
+Find and try
+  skillet list [--all]                         skills for this project (--all: every project)
+  skillet show <skill>
+  skillet try <skill> [--remove]               install a proposal for yourself
+  skillet opt-out <skill> | opt-in <skill>     skip a recommended skill here
+  skillet config <skill> [--set key=value]     change your answers for a skill
 
-  skilet try <id> [--project]       install a skill for you (or this project)
-  skilet remove <name> [--project]
-  skilet installed                  skills installed here and for you
-  skilet update                     refresh installed commons skills
+Share
+  skillet vote <skill> [--remove]
+  skillet propose <folder> [--org | --project <id>]
+  skillet source <skill> [folder]              download a skill's template to edit
+  skillet contribute <skill> [folder]          open a PR with your edits
+  skillet promote <skill> <stage>              admins: proposal, recommended, mandated
 
-  skilet publish <folder>           open a PR adding your skill
-  skilet vote <id> | skilet unvote <id>
+Options
+  --json          one JSON object on stdout; never prompts
+  --yes           allow PRs and votes without asking
+  --defaults      take the default for any unanswered question
+  --answers <f>   answers as JSON: {"<skill>": {"<key>": "<value>"}}
+  --set k=v       an answer for the skill named (repeatable)
+  --no-input      never prompt, even in a terminal
+  --repo, --ref, --project, --org, --all, --remove, --force
 
-  skilet set save <name> [--user]   save this project's commons skills as a set
-  skilet set apply <name> [--replace] [--user]
-  skilet set list | skilet set rm <name>
-
-Options: --repo <owner/repo>, --json, --force
+Exit codes: 0 ok, 1 error, 2 usage, 3 needs answers, 4 needs --yes.
+Agents: read ~/.claude/skills/skillet/SKILL.md, and always pass --json.
 Auth: GITHUB_TOKEN, GH_TOKEN or \`gh auth token\`.`;
 
-class UsageError extends Error {}
-
-const { values: opts, positionals } = parseArgs({
-  allowPositionals: true,
-  options: {
-    repo: { type: "string" },
-    project: { type: "boolean" },
-    user: { type: "boolean" },
-    org: { type: "boolean" },
-    community: { type: "boolean" },
-    replace: { type: "boolean" },
-    json: { type: "boolean" },
-    force: { type: "boolean" },
-    help: { type: "boolean", short: "h" },
-    version: { type: "boolean", short: "v" },
-  },
-});
-
-// ---- helpers ----
-
-let ghClient: GitHub | null = null;
-function gh(): GitHub {
-  if (ghClient) return ghClient;
-  let token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
-  if (!token) {
-    try {
-      token = execFileSync("gh", ["auth", "token"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-    } catch {}
-  }
-  if (!token) throw new UsageError("no GitHub token: run `gh auth login` or set GITHUB_TOKEN");
-  return (ghClient = new GitHub(token));
-}
-
-async function repos(): Promise<string[]> {
-  if (opts.repo) return [repoString(parseRepo(opts.repo))];
-  const cfg = await loadUserConfig();
-  if (!cfg.repos.length) throw new UsageError("follow a commons repo first: skilet follow <owner/repo>");
-  return cfg.repos;
-}
-
-async function catalogs(): Promise<RemoteCatalog[]> {
-  return Promise.all((await repos()).map((r) => loadCatalog(gh(), parseRepo(r))));
-}
-
-const voted = new Set<string>();
-
-/** Replace catalog vote counts (updated by the index run) with live ones. */
-async function refreshVotes(cat: RemoteCatalog): Promise<void> {
-  const withThreads = cat.catalog.skills.filter((s) => s.tier === "community" && s.discussion);
-  if (!withThreads.length) return;
+function parse() {
   try {
-    const live = await liveVotes(gh(), cat.repo, withThreads.map((s) => s.discussion!.number));
-    for (const s of withThreads) {
-      const v = live.get(s.discussion!.number);
-      if (!v) continue;
-      s.votes = v.votes;
-      s.candidate = v.votes >= cat.catalog.promotion.minVotes;
-      if (v.mine) voted.add(s.id);
-    }
-  } catch {
-    // Catalog counts are fine as a fallback.
-  }
-}
-
-/** Resolve an id across followed repos. `acme/commons:anish/tidy` pins the repo. */
-async function resolve(query: string): Promise<{ cat: RemoteCatalog; entry: CatalogEntry }> {
-  let q = query;
-  let pinned: string | undefined;
-  const colon = query.indexOf(":");
-  if (colon > 0) {
-    pinned = repoString(parseRepo(query.slice(0, colon)));
-    q = query.slice(colon + 1);
-  }
-  const cats = pinned ? [await loadCatalog(gh(), parseRepo(pinned))] : await catalogs();
-  const hits: { cat: RemoteCatalog; entry: CatalogEntry }[] = [];
-  const errors: string[] = [];
-  for (const cat of cats) {
-    try {
-      hits.push({ cat, entry: findSkill(cat.catalog, q) });
-    } catch (e) {
-      errors.push((e as Error).message);
-    }
-  }
-  if (hits.length === 1) return hits[0];
-  if (hits.length > 1) throw new UsageError(`"${q}" is in several repos; use ${hits.map((h) => `${repoString(h.cat.repo)}:${h.entry.id}`).join(" or ")}`);
-  throw new UsageError(errors.find((e) => e.includes("ambiguous")) ?? `no skill "${q}"`);
-}
-
-const scope = (): Scope => (opts.project ? "project" : "user");
-
-function pad(s: string, n: number) {
-  return s.length >= n ? s : s + " ".repeat(n - s.length);
-}
-
-function truncate(s: string, n: number) {
-  const one = s.replace(/\s+/g, " ");
-  return one.length > n ? one.slice(0, n - 1) + "…" : one;
-}
-
-function printEntries(entries: CatalogEntry[], installedIds: Set<string>) {
-  if (!entries.length) return console.log("No skills.");
-  const w = Math.min(40, Math.max(...entries.map((e) => e.id.length)) + 2);
-  const cols = process.stdout.columns || 100;
-  for (const e of entries) {
-    const mark = installedIds.has(e.id) ? "✓" : " ";
-    const votes = e.tier === "org" ? "org" : `${voted.has(e.id) ? "▲" : "△"}${e.votes}`;
-    console.log(`${mark} ${pad(e.id, w)}${pad(votes, 6)}${truncate(e.description, Math.max(20, cols - w - 10))}`);
-  }
-}
-
-async function installedIds(): Promise<Set<string>> {
-  const all = [...(await listInstalled("user")), ...(await listInstalled("project"))];
-  return new Set(all.flatMap((s) => (s.provenance ? [s.provenance.id] : [])));
-}
-
-function out(json: unknown, text: () => void) {
-  if (opts.json) console.log(JSON.stringify(json, null, 2));
-  else text();
-}
-
-// ---- commands ----
-
-async function follow(arg?: string) {
-  if (!arg) throw new UsageError("skilet follow <owner/repo>");
-  const r = parseRepo(arg);
-  const { catalog } = await loadCatalog(gh(), r);
-  const cfg = await loadUserConfig();
-  const name = repoString(r);
-  if (!cfg.repos.includes(name)) cfg.repos.push(name);
-  await saveUserConfig(cfg);
-  console.log(`Following ${catalog.displayName} (${name}), ${catalog.skills.length} skill${catalog.skills.length === 1 ? "" : "s"}.`);
-}
-
-async function unfollow(arg?: string) {
-  if (!arg) throw new UsageError("skilet unfollow <owner/repo>");
-  const cfg = await loadUserConfig();
-  const name = repoString(parseRepo(arg));
-  cfg.repos = cfg.repos.filter((r) => r !== name);
-  await saveUserConfig(cfg);
-}
-
-async function list(query?: string) {
-  const cats = await catalogs();
-  await Promise.all(cats.map(refreshVotes));
-  const ids = await installedIds();
-  const all = cats.flatMap((c) => {
-    let e = query ? searchSkills(c.catalog, query) : c.catalog.skills;
-    if (opts.org) e = e.filter((s) => s.tier === "org");
-    if (opts.community) e = e.filter((s) => s.tier === "community");
-    return e.map((entry) => ({ repo: repoString(c.repo), entry }));
-  });
-  out(
-    all.map(({ repo, entry }) => ({ repo, ...entry, installed: ids.has(entry.id) })),
-    () => {
-      for (const c of cats) {
-        const mine = all.filter((a) => a.repo === repoString(c.repo)).map((a) => a.entry);
-        if (cats.length > 1) console.log(`\n${c.catalog.displayName} (${repoString(c.repo)})`);
-        printEntries(mine, ids);
-      }
-    },
-  );
-}
-
-async function show(arg?: string) {
-  if (!arg) throw new UsageError("skilet show <id>");
-  const { cat, entry } = await resolve(arg);
-  await refreshVotes(cat);
-  const md = await gh().getText(cat.repo, `${entry.path}/SKILL.md`, cat.ref);
-  out({ repo: repoString(cat.repo), ...entry, skillMd: md }, () => {
-    console.log(`${entry.id}  ${entry.tier === "org" ? "org" : `${voted.has(entry.id) ? "▲" : "△"}${entry.votes}`}`);
-    if (entry.discussion) console.log(entry.discussion.url);
-    console.log("");
-    console.log(md ?? "(SKILL.md not found)");
-  });
-}
-
-async function tryCmd(arg?: string) {
-  if (!arg) throw new UsageError("skilet try <id> [--project]");
-  const { cat, entry } = await resolve(arg);
-  const { sha, files } = await downloadSkill(gh(), cat.repo, cat.ref, entry);
-  const dir = await installSkill(scope(), entry.name, files, { repo: repoString(cat.repo), id: entry.id, sha }, { force: opts.force });
-  console.log(`Installed ${entry.id} → ${dir}`);
-  if (entry.tier === "community" && entry.discussion) console.log(`Like it? skilet vote ${entry.id}`);
-}
-
-async function remove(arg?: string) {
-  if (!arg) throw new UsageError("skilet remove <name> [--project]");
-  const name = arg.includes("/") ? arg.split("/").pop()! : arg;
-  const ok = await removeSkill(scope(), name, { force: opts.force });
-  if (!ok) throw new UsageError(`no ${scope()} skill "${name}"`);
-  console.log(`Removed ${name}.`);
-}
-
-async function installed() {
-  const all = [...(await listInstalled("project")), ...(await listInstalled("user"))];
-  out(all, () => {
-    if (!all.length) return console.log("No skills installed.");
-    const w = Math.max(...all.map((s) => s.name.length)) + 2;
-    for (const s of all) {
-      const from = s.provenance ? `${s.provenance.id}@${s.provenance.repo}` : "local";
-      console.log(`${pad(s.scope, 9)}${pad(s.name, w)}${from}`);
-    }
-  });
-}
-
-async function update() {
-  const scopes: Scope[] = opts.project ? ["project"] : ["project", "user"];
-  const targets: InstalledSkill[] = [];
-  for (const s of scopes) targets.push(...(await listInstalled(s)).filter((i) => i.provenance));
-  if (!targets.length) return console.log("Nothing to update.");
-  const cache = new Map<string, RemoteCatalog>();
-  const treeCache = new Map<string, Promise<TreeEntry[]>>();
-  let changed = 0;
-  for (const t of targets) {
-    const p = t.provenance!;
-    try {
-      let cat = cache.get(p.repo);
-      if (!cat) cache.set(p.repo, (cat = await loadCatalog(gh(), parseRepo(p.repo))));
-      let entry = cat.catalog.skills.find((s) => s.id === p.id);
-      if (!entry) {
-        // Promoted skills move from <author>/<name> to org/<name>.
-        entry = cat.catalog.skills.find((s) => s.tier === "org" && s.name === t.name);
-        if (!entry) {
-          console.log(`- ${t.name}: ${p.id} is gone from ${p.repo}`);
-          continue;
-        }
-      }
-      let trees = treeCache.get(p.repo);
-      if (!trees) treeCache.set(p.repo, (trees = gh().getTree(cat.repo, cat.ref).then((t) => t.entries)));
-      const folderSha = (await trees).find((e) => e.type === "tree" && e.path === entry!.path)?.sha;
-      if (folderSha === p.sha && entry.id === p.id) continue;
-      const { sha, files } = await downloadSkill(gh(), cat.repo, cat.ref, entry);
-      await installSkill(t.scope, t.name, files, { repo: p.repo, id: entry.id, sha }, { force: true });
-      changed++;
-      console.log(`↻ ${t.name}${entry.id !== p.id ? ` (now ${entry.id})` : ""}`);
-    } catch (e) {
-      console.log(`- ${t.name}: ${(e as Error).message}`);
-    }
-  }
-  if (!changed) console.log("Up to date.");
-}
-
-async function publish(arg?: string) {
-  if (!arg) throw new UsageError("skilet publish <folder>");
-  const name = (await repos())[0];
-  const repo = parseRepo(name);
-  const g = gh();
-  const [{ login }, info, cfgText] = await Promise.all([g.viewer(), g.getRepo(repo), g.getText(repo, CONFIG_FILE)]);
-  const cfg = parseConfig(cfgText);
-  const skill = await readLocalSkill(arg, cfg);
-  if (!info.permissions?.push) throw new UsageError(`you need write access to ${name} to publish`);
-  const { entries } = await g.getTree(repo, info.default_branch);
-  const existing = entries.filter((e) => e.type === "blob").map((e) => e.path);
-  const plan = publishPlan(skill, login, existing);
-  const isUpdate = existing.some((p) => p.startsWith(plan.dir + "/"));
-  const branch = `publish/${login}/${skill.name}-${Date.now().toString(36)}`;
-  const title = `${isUpdate ? "Update" : "Publish"} ${login}/${skill.name}`;
-  await g.commitToNewBranch(repo, info.default_branch, branch, title, plan.files, plan.remove);
-  const pr = await g.createPull(repo, branch, info.default_branch, title, `> ${skill.description}`);
-  console.log(`${title}: ${pr.html_url}`);
-}
-
-async function vote(arg: string | undefined, on: boolean) {
-  if (!arg) throw new UsageError(`skilet ${on ? "vote" : "unvote"} <id>`);
-  const { cat, entry } = await resolve(arg);
-  if (entry.tier === "org") throw new UsageError(`${entry.id} is already an org skill`);
-  if (!entry.discussion) throw new UsageError(`${entry.id} has no discussion yet; try again after the next index run`);
-  const d = await gh().getDiscussion(cat.repo, entry.discussion.number);
-  if (d.viewerHasUpvoted === on) return console.log(on ? "Already voted." : "No vote to remove.");
-  await gh().setUpvote(d.id, on);
-  console.log(`${on ? "▲" : "▽"} ${entry.id} (${d.upvoteCount + (on ? 1 : -1)})`);
-}
-
-async function setCmd(sub?: string, name?: string) {
-  const cfg = await loadUserConfig();
-  const from: Scope = opts.user ? "user" : "project";
-  if (sub === "list" || !sub) {
-    const names = Object.keys(cfg.sets).sort();
-    return out(cfg.sets, () => {
-      if (!names.length) return console.log("No sets.");
-      for (const n of names) console.log(`${pad(n, 20)}${cfg.sets[n].map((i) => i.id).join(", ")}`);
+    return parseArgs({
+      allowPositionals: true,
+      options: {
+        json: { type: "boolean" },
+        yes: { type: "boolean", short: "y" },
+        "no-input": { type: "boolean" },
+        repo: { type: "string" },
+        ref: { type: "string" },
+        project: { type: "string" },
+        org: { type: "boolean" },
+        all: { type: "boolean" },
+        remove: { type: "boolean" },
+        force: { type: "boolean" },
+        defaults: { type: "boolean" },
+        answers: { type: "string" },
+        set: { type: "string", multiple: true },
+        help: { type: "boolean", short: "h" },
+        version: { type: "boolean", short: "v" },
+      },
     });
+  } catch (e) {
+    return { error: (e as Error).message };
   }
-  if (!name || !SET_NAME.test(name)) throw new UsageError(`skilet set ${sub} <name>`);
-  if (sub === "save") {
-    const items: SetItem[] = (await listInstalled(from)).flatMap((s) => (s.provenance ? [{ repo: s.provenance.repo, id: s.provenance.id }] : []));
-    if (!items.length) throw new UsageError(`no commons skills installed (${from}) to save`);
-    cfg.sets[name] = items;
-    await saveUserConfig(cfg);
-    return console.log(`Saved ${name}: ${items.map((i) => i.id).join(", ")}`);
-  }
-  if (sub === "rm") {
-    delete cfg.sets[name];
-    await saveUserConfig(cfg);
-    return;
-  }
-  if (sub === "apply") {
-    const items = cfg.sets[name];
-    if (!items) throw new UsageError(`no set "${name}"`);
-    const cache = new Map<string, RemoteCatalog>();
-    const wanted = new Set<string>();
-    for (const it of items) {
-      let cat = cache.get(it.repo);
-      if (!cat) cache.set(it.repo, (cat = await loadCatalog(gh(), parseRepo(it.repo))));
-      const entry = cat.catalog.skills.find((s) => s.id === it.id) ?? cat.catalog.skills.find((s) => s.tier === "org" && s.name === it.id.split("/")[1]);
-      if (!entry) {
-        console.log(`- ${it.id}: gone from ${it.repo}`);
-        continue;
-      }
-      wanted.add(entry.name);
-      const { sha, files } = await downloadSkill(gh(), cat.repo, cat.ref, entry);
-      await installSkill(from, entry.name, files, { repo: it.repo, id: entry.id, sha }, { force: opts.force });
-      console.log(`✓ ${entry.id}`);
-    }
-    if (opts.replace) {
-      for (const s of await listInstalled(from)) {
-        if (s.provenance && !wanted.has(s.name)) {
-          await removeSkill(from, s.name);
-          console.log(`✗ ${s.provenance.id}`);
-        }
-      }
-    }
-    return;
-  }
-  throw new UsageError(`unknown: skilet set ${sub}`);
 }
 
-async function main() {
-  const [cmd, ...args] = positionals;
-  if (opts.version) return console.log(VERSION);
-  if (!cmd || opts.help || cmd === "help") return console.log(HELP);
-  switch (cmd) {
-    case "follow":
-      return follow(args[0]);
-    case "unfollow":
-      return unfollow(args[0]);
-    case "repos": {
-      const r = (await loadUserConfig()).repos;
-      return out(r, () => console.log(r.join("\n") || "None."));
-    }
+async function run(ctx: cmd.Ctx, name: string, args: string[]): Promise<cmd.Result> {
+  switch (name) {
+    case "init":
+      return cmd.init(ctx, args[0]);
+    case "sync":
+    case "update":
+      return cmd.sync(ctx);
     case "list":
     case "ls":
-      return list();
-    case "search":
-      return list(args.join(" "));
+      return cmd.list(ctx);
     case "show":
-      return show(args[0]);
+      return cmd.show(ctx, args[0]);
     case "try":
-    case "install":
-      return tryCmd(args[0]);
-    case "remove":
-    case "rm":
-      return remove(args[0]);
-    case "installed":
-      return installed();
-    case "update":
-      return update();
-    case "publish":
-      return publish(args[0]);
+      return cmd.tryCmd(ctx, args[0]);
+    case "opt-out":
+      return cmd.optOut(ctx, args[0], true);
+    case "opt-in":
+      return cmd.optOut(ctx, args[0], false);
+    case "config":
+      return cmd.config(ctx, args[0]);
     case "vote":
-      return vote(args[0], true);
-    case "unvote":
-      return vote(args[0], false);
-    case "set":
-      return setCmd(args[0], args[1]);
+      return cmd.vote(ctx, args[0]);
+    case "propose":
+      return cmd.propose(ctx, args[0]);
+    case "source":
+      return cmd.source(ctx, args[0], args[1]);
+    case "contribute":
+      return cmd.contribute(ctx, args[0], args[1]);
+    case "promote":
+      return cmd.promote(ctx, args[0], args[1]);
     default:
-      throw new UsageError(`unknown command "${cmd}"\n\n${HELP}`);
+      throw usage(`unknown command "${name}"; see skillet --help`);
   }
 }
 
-main().catch((e) => {
-  console.error(e instanceof UsageError ? e.message : `error: ${(e as Error).message}`);
-  process.exitCode = 1;
+async function main(): Promise<number> {
+  const parsed = parse();
+  const json = process.argv.includes("--json");
+  const emit = (obj: unknown) => console.log(JSON.stringify(obj, null, 2));
+  if ("error" in parsed) {
+    if (json) emit({ status: "error", code: "usage", message: parsed.error });
+    else console.error(parsed.error);
+    return EXIT.usage;
+  }
+  const { values: v, positionals } = parsed;
+  const [name, ...args] = positionals;
+
+  // Keep skillet's own skill current so agents know how to drive it. Never fatal.
+  let selfSkill: string | null = null;
+  if (!process.env.SKILLET_NO_SELF_SKILL) selfSkill = await ensureSelfSkill(skillMd, VERSION).catch(() => null);
+
+  if (v.version) {
+    if (json) emit({ status: "ok", version: VERSION });
+    else console.log(VERSION);
+    return EXIT.ok;
+  }
+  if (!name || v.help || name === "help") {
+    if (json) emit({ status: "ok", help: HELP });
+    else console.log(HELP);
+    return EXIT.ok;
+  }
+
+  const io = makeIo({ json: !!v.json, noInput: !!v["no-input"] });
+  if (selfSkill) io.say(`(installed the skillet skill for Claude at ${selfSkill})\n`);
+  const ctx = new cmd.Ctx(io, {
+    json: !!v.json,
+    yes: !!v.yes,
+    noInput: !!v["no-input"],
+    repo: v.repo,
+    ref: v.ref,
+    project: v.project,
+    org: !!v.org,
+    all: !!v.all,
+    remove: !!v.remove,
+    force: !!v.force,
+    defaults: !!v.defaults,
+    answers: v.answers,
+    set: v.set ?? [],
+  });
+  try {
+    const result = await run(ctx, name, args);
+    const failed = Array.isArray(result.failed) && result.failed.length > 0;
+    const waiting = Array.isArray(result.questions) && result.questions.length > 0;
+    const status = failed ? "error" : waiting ? "needs_input" : "ok";
+    if (json) {
+      emit({ status, ...(failed ? { code: "install_failed", message: "some skills couldn't be installed" } : {}), ...result, ...(selfSkill ? { selfSkill } : {}) });
+    } else if (waiting) {
+      console.log("\nSome skills need your answers before they install:");
+      for (const l of describeQuestions(result.questions!)) console.log(l);
+    }
+    return failed ? EXIT.error : waiting ? EXIT.needsInput : EXIT.ok;
+  } catch (e) {
+    let err: CliError;
+    if (e instanceof CliError) err = e;
+    else if (e instanceof GitHubError) err = new CliError(e.status === 401 ? "bad_token" : "github", e.message);
+    else err = new CliError("error", (e as Error).message ?? String(e));
+    if (json) {
+      const status = err.exit === EXIT.confirm ? "confirm_required" : err.exit === EXIT.needsInput ? "needs_input" : "error";
+      emit({ status, code: err.code, message: err.message, ...err.extra });
+    } else {
+      console.error(err.code === "error" || err.code === "usage" || err.code === "confirm_required" ? err.message : `${err.message} (${err.code})`);
+      if (process.env.SKILLET_DEBUG && !(e instanceof CliError)) console.error((e as Error).stack);
+    }
+    return err.exit;
+  } finally {
+    io.close();
+  }
+}
+
+main().then((code) => {
+  process.exitCode = code;
 });

@@ -8,8 +8,9 @@ await build({
   platform: "node",
   target: "node20",
   format: "cjs",
-  outfile: "dist/skilet.cjs",
+  outfile: "dist/skillet.cjs",
   banner: { js: "#!/usr/bin/env node" },
   define: { VERSION: JSON.stringify(version) },
+  loader: { ".md": "text" },
   legalComments: "none",
 });
