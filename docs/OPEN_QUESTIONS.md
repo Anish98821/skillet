@@ -3,7 +3,7 @@
 Decisions I made to keep going, and things only you can decide. The v2 design (2026-12-15) is in DESIGN.md and supersedes items 4, 7 and 8.
 
 1. **Name.** Changed to **Skillet** (double l) on 2026-12-15. npm package: `skilletcli`. The GitHub repo is now `Anish98821/skillet` (renamed 2026-12-15; GitHub redirects the old name). The action is tagged `v1`. The local folder is still `C:\Projects\skill-commons`.
-2. **Going public.** Everything is private. Other orgs can't use the action while the repo is private (only your own repos can, because Actions access is set to "user"). Distribution needs: a public repo, an npm publish of `skilet`, a VS Code Marketplace publisher (`anish98821` is assumed) plus Open VSX.
+2. **Going public.** Done 2026-12-16: the repo is public and the site is on GitHub Pages. Still open from the original note: Other orgs can't use the action while the repo is private (only your own repos can, because Actions access is set to "user"). Distribution needs: a public repo, an npm publish of `skilet`, a VS Code Marketplace publisher (`anish98821` is assumed) plus Open VSX.
 3. **License.** I assumed MIT, the same as taskdir.
 4. **Self-votes.** Settled in v2: votes are 👍 reactions, which list users, so the author's vote is skipped.
 5. **People without write access** can't publish. A fork-based flow isn't built, and PRs from forks are never auto-merged (by design).

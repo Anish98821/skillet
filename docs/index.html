@@ -1,0 +1,638 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>skillet: team Claude skills that earn their way in</title>
+<meta name="description" content="Keep your team's Claude skills in one GitHub repo. Anyone proposes, teammates try and vote, admins promote. No server." />
+<meta property="og:title" content="skillet: team Claude skills that earn their way in" />
+<meta property="og:description" content="Propose, try, vote, promote. Your team's Claude skills in one GitHub repo, with no server." />
+<link rel="icon" href="favicon.png" type="image/png" />
+<link rel="icon" href="icon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="apple-touch-icon.png" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #FAFAF7; --bg-2: #F2F2EE; --card: #FFFFFF;
+    --ink: #16181D; --ink-2: #5B616E; --muted: #9AA0AB;
+    --rule: #E6E6E1; --rule-2: #D6D7D2;
+    --steel: #A9AEB7; --pan: #3A3E45;
+    --tomato: #F25C54; --yolk: #FFD166; --herb: #3DDC97;
+    --herb-ink: #12915C; --tomato-ink: #D9413A; --yolk-ink: #B7860B;
+    --term: #16181D; --term-ink: #E8EAEE; --term-2: #8B93A1;
+    --shadow: 0 1px 2px rgba(22,24,29,.04), 0 12px 32px -12px rgba(22,24,29,.12);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #101216; --bg-2: #15181D; --card: #181B21;
+      --ink: #F4F5F7; --ink-2: #A3AAB6; --muted: #6B7280;
+      --rule: #23272E; --rule-2: #313640;
+      --herb-ink: #3DDC97; --tomato-ink: #FF7A72; --yolk-ink: #FFD166;
+      --term: #0B0D10; --term-ink: #E8EAEE; --term-2: #7D8594;
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 16px 40px -16px rgba(0,0,0,.6);
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  html { scroll-behavior: smooth; }
+  section[id] { scroll-margin-top: 56px; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body {
+    font-family: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+    font-optical-sizing: auto;
+    background: var(--bg); color: var(--ink);
+    font-size: 17px; line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: inherit; }
+  code, .mono { font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: .86em; }
+  ::selection { background: var(--yolk); color: #16181D; }
+  :focus-visible { outline: 2px solid var(--tomato); outline-offset: 3px; border-radius: 6px; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 28px; }
+  @media (max-width: 640px) { .wrap { padding: 0 18px; } }
+
+  /* top bar */
+  header.top {
+    position: sticky; top: 0; z-index: 10;
+    background: color-mix(in oklab, var(--bg) 82%, transparent);
+    backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2);
+    border-bottom: 1px solid var(--rule);
+  }
+  .top-row { display: flex; align-items: center; justify-content: space-between; height: 62px; }
+  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 800; font-size: 21px; letter-spacing: -.035em; }
+  .brand img { width: 30px; height: 30px; border-radius: 8px; box-shadow: 0 0 0 1px var(--rule); }
+  nav { display: flex; align-items: center; gap: 2px; }
+  nav a { text-decoration: none; color: var(--ink-2); font-size: 15px; font-weight: 500; padding: 7px 12px; border-radius: 8px; transition: color .15s, background .15s; }
+  nav a:hover { color: var(--ink); background: var(--bg-2); }
+  nav .ghlink { display: inline-flex; padding: 7px; margin-left: 6px; }
+  @media (max-width: 760px) { nav a:not(.ghlink) { display: none; } }
+
+  /* hero */
+  .hero { display: grid; grid-template-columns: 1.15fr .85fr; gap: 56px; align-items: center; align-content: center; padding: 48px 0 64px; min-height: calc(100vh - 62px); min-height: calc(100svh - 62px); }
+  @media (max-width: 900px) { .hero { grid-template-columns: 1fr; gap: 28px; text-align: center; } .hero-art { max-width: 220px; } .hero .lede { margin-left: auto; margin-right: auto; } .cta { justify-content: center; } }
+  h1 { isolation: isolate; font-weight: 800; font-size: clamp(46px, 7.2vw, 92px); line-height: .96; letter-spacing: -.045em; margin: 0 0 24px; }
+  h1 .earn { color: var(--yolk-ink); white-space: nowrap; }
+  .lede { font-size: clamp(17px, 1.6vw, 20px); color: var(--ink-2); max-width: 40ch; margin: 0 0 34px; }
+  .cta { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .install {
+    display: inline-flex; align-items: center; justify-content: space-between; gap: 12px;
+    width: min(100%, 380px); padding: 8px 8px 8px 18px; border-radius: 12px;
+    background: var(--term); color: var(--term-ink);
+    font-family: "JetBrains Mono"; font-size: 15px; box-shadow: var(--shadow);
+  }
+  .install .p { color: var(--herb); }
+  .copy { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; border: 1px solid #2C3038; background: transparent; color: var(--term-2); cursor: pointer; transition: color .15s, border-color .15s; }
+  .copy:hover { color: var(--term-ink); border-color: #454B56; }
+  .copy.done { color: var(--herb); border-color: var(--herb); }
+  .copy .ok { display: none; } .copy.done .ok { display: block; } .copy.done .cp { display: none; }
+
+  .hero-art { position: relative; width: 100%; max-width: 420px; justify-self: center; }
+  .hero-art svg { width: 100%; height: auto; display: block; border-radius: 22.6%; box-shadow: 0 0 0 1px var(--rule), 0 40px 80px -30px rgba(22,24,29,.35); }
+  .hero-art .veg { animation: toss 4.2s cubic-bezier(.45,0,.35,1) infinite; transform-box: view-box; }
+  .hero-art .pan { animation: flick 4.2s cubic-bezier(.45,0,.35,1) infinite; transform-box: view-box; transform-origin: 40% 68%; }
+  @keyframes toss { 0%,100% { translate: 0 0; } 50% { translate: 0 -3.5px; } }
+  @keyframes flick { 0%,100% { rotate: 0deg; } 50% { rotate: -2deg; } }
+  .hero-art .caption { margin: 18px 0 0; text-align: center; font-family: "JetBrains Mono"; font-size: 13px; color: var(--muted); letter-spacing: .02em; }
+  @media (prefers-reduced-motion: reduce) { .hero-art .veg, .hero-art .pan { animation: none; } }
+
+  /* sections */
+  section.block { padding: clamp(64px, 9vw, 112px) 0; border-top: 1px solid var(--rule); }
+  .kicker { font-family: "JetBrains Mono"; font-size: 13px; color: var(--ink-2); margin: 0 0 14px; }
+  h2 { font-weight: 800; font-size: clamp(32px, 4.4vw, 54px); line-height: 1.02; letter-spacing: -.04em; margin: 0 0 18px; max-width: 18ch; }
+  .sub { color: var(--ink-2); font-size: 18px; max-width: 56ch; margin: 0 0 48px; }
+
+  /* why: one template, everyone's own version */
+  .why-art { display: grid; gap: 14px; }
+  .tpl { background: var(--card); border: 1px solid var(--rule); border-radius: 16px; padding: 16px 18px; box-shadow: var(--shadow); }
+  .tpl-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; font-family: "JetBrains Mono"; font-size: 13px; font-weight: 500; }
+  .tpl-h span:last-child { font-size: 11px; font-weight: 400; color: var(--muted); padding: 2px 7px; border: 1px solid var(--rule); border-radius: 6px; }
+  .why-art code { display: block; font-size: 13px; line-height: 1.6; color: var(--ink-2); }
+  .why-art mark { background: color-mix(in oklab, var(--yolk) 32%, transparent); color: var(--yolk-ink); border-radius: 4px; padding: 0 3px; }
+  .why-art em { font-style: normal; color: var(--herb-ink); font-weight: 500; }
+  .fan { position: relative; display: grid; gap: 10px; margin-left: 22px; padding-left: 26px; }
+  .fan::before { content: ""; position: absolute; left: 0; top: -14px; bottom: 30px; width: 2px; border-radius: 2px; background: var(--rule-2); }
+  .who { position: relative; display: flex; align-items: center; gap: 12px; background: var(--card); border: 1px solid var(--rule); border-radius: 14px; padding: 12px 14px; }
+  .who::before { content: ""; position: absolute; left: -26px; top: 50%; width: 26px; height: 2px; background: var(--rule-2); }
+  .who b { display: block; font-size: 14px; font-weight: 700; margin-bottom: 2px; }
+  .who > div { min-width: 0; }
+  .pav { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 800; color: #16181D; }
+  @media (max-width: 640px) { .fan { margin-left: 12px; padding-left: 18px; } .who::before { left: -18px; width: 18px; } .why-art code { font-size: 12px; } }
+
+  /* how it works: steps on the left, what each one leaves in the repo on the right */
+  .how { display: grid; grid-template-columns: minmax(280px, .8fr) 1.2fr; gap: 40px; align-items: start; }
+  @media (max-width: 960px) { .how { grid-template-columns: 1fr; gap: 28px; } }
+
+  .flow { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .flow button {
+    all: unset; box-sizing: border-box; cursor: pointer; width: 100%;
+    display: grid; grid-template-columns: 40px 1fr; gap: 0 14px; align-items: start;
+    padding: 16px 16px 16px 14px; border-radius: 16px; position: relative; overflow: hidden;
+    transition: background .2s;
+  }
+  .flow button:hover { background: var(--bg-2); }
+  .flow button:focus-visible { outline: 2px solid var(--tomato); outline-offset: 2px; }
+  .flow .chip { grid-row: span 3; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--bg-2); color: var(--muted); transition: background .25s, color .25s; }
+  .flow .chip svg { width: 18px; height: 18px; }
+  .flow .t { display: block; margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -.03em; line-height: 40px; color: var(--muted); transition: color .2s; }
+  .flow .t small { font-family: "JetBrains Mono"; font-size: 12px; font-weight: 400; letter-spacing: 0; color: var(--muted); margin-right: 8px; vertical-align: 3px; }
+  .flow .d, .flow .cmd { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .35s ease, opacity .25s, margin .35s; margin: 0; }
+  .flow .d > span, .flow .cmd > span { overflow: hidden; }
+  .flow .d { grid-column: 2; color: var(--ink-2); font-size: 15.5px; }
+  .flow .cmd { font-size: 12.5px; grid-column: 2; color: var(--ink); }
+  .flow .cmd > span { background: var(--bg-2); border-radius: 9px; padding: 8px 11px; white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .flow .bar { position: absolute; left: 14px; right: 16px; bottom: 0; height: 2px; border-radius: 2px; background: var(--rule); opacity: 0; }
+  .flow .bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--c); }
+  .flow li[aria-current] button { background: var(--card); box-shadow: var(--shadow), 0 0 0 1px var(--rule); }
+  .flow li[aria-current] .t { color: var(--ink); }
+  .flow li[aria-current] .chip { background: color-mix(in oklab, var(--c) 22%, transparent); color: var(--ci); }
+  .flow li[aria-current] .d { grid-template-rows: 1fr; opacity: 1; margin-top: 2px; }
+  .flow li[aria-current] .cmd { grid-template-rows: 1fr; opacity: 1; margin-top: 12px; }
+  .flow li[aria-current] .bar { opacity: 1; }
+  .how.playing .flow li[aria-current] .bar i { animation: fill var(--dur) linear forwards; }
+  @keyframes fill { to { width: 100%; } }
+
+  /* the right side: what each step leaves in the repo */
+  .scenes { display: grid; align-items: start; }
+  .scene { grid-area: 1 / 1; display: grid; gap: 10px; opacity: 0; visibility: hidden; transform: translateY(10px); transition: opacity .35s, transform .45s cubic-bezier(.2,.8,.3,1), visibility 0s .35s; }
+  .how[data-step="1"] .scene.s1, .how[data-step="2"] .scene.s2, .how[data-step="3"] .scene.s3, .how[data-step="4"] .scene.s4 { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+  .scene-k { font-family: "JetBrains Mono"; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .scene-k::before { content: ""; width: 6px; height: 6px; border-radius: 2px; background: var(--c, var(--muted)); }
+  .gh { background: var(--card); border: 1px solid var(--rule); border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; }
+  .gh-h { display: flex; align-items: center; gap: 10px; padding: 16px 18px 6px; flex-wrap: wrap; }
+  .gh-h b { font-size: 17px; font-weight: 700; letter-spacing: -.015em; }
+  .gh-h .n { color: var(--muted); font-weight: 400; }
+  .st { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; padding: 4px 10px; border-radius: 999px; color: #fff; }
+  .st.merged { background: #8957E5; } .st.open { background: #1F883D; }
+  .gh-meta { padding: 0 18px 14px; font-size: 13.5px; color: var(--ink-2); }
+  .gh-meta b { color: var(--ink); font-weight: 600; }
+  .gh-rows { border-top: 1px solid var(--rule); }
+  .gh-row { display: flex; align-items: center; gap: 10px; padding: 11px 18px; font-size: 13.5px; color: var(--ink-2); min-width: 0; }
+  .gh-row + .gh-row { border-top: 1px solid var(--rule); }
+  .gh-row code { font-size: 12.5px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gh-row .r { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .ok { color: var(--herb-ink); font-weight: 700; } .add { color: var(--herb-ink); font-family: "JetBrains Mono"; font-size: 12.5px; } .mv { color: var(--yolk-ink); font-family: "JetBrains Mono"; font-size: 12.5px; }
+  .gh-body { padding: 4px 18px 16px; font-size: 14px; color: var(--ink-2); }
+  .reacts { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-top: 1px solid var(--rule); flex-wrap: wrap; }
+  .react { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; padding: 4px 10px; border-radius: 999px; border: 1px solid color-mix(in oklab, var(--herb) 55%, var(--rule)); background: color-mix(in oklab, var(--herb) 10%, transparent); }
+  .pavs { display: flex; } .pavs .pav { width: 24px; height: 24px; font-size: 10.5px; border: 2px solid var(--card); margin-left: -7px; } .pavs .pav:first-child { margin-left: 0; }
+  .meter { flex: 1; min-width: 80px; height: 6px; border-radius: 6px; background: var(--bg-2); overflow: hidden; }
+  .meter i { display: block; height: 100%; width: calc(var(--v, 0) / 5 * 100%); background: var(--herb); border-radius: inherit; transition: width .35s; }
+  .bot { display: flex; gap: 12px; padding: 14px 18px; border-top: 1px solid var(--rule); font-size: 13.5px; color: var(--ink-2); }
+  .bot img { width: 24px; height: 24px; border-radius: 7px; flex: none; box-shadow: 0 0 0 1px var(--rule); }
+  .bot b { color: var(--ink); }
+  .scene .term pre { padding: 16px 18px 18px; }
+  @media (prefers-reduced-motion: reduce) { .scene, .meter i { transition: none !important; } }
+
+  /* split rows */
+  .split { display: grid; grid-template-columns: .9fr 1.1fr; gap: 56px; align-items: center; }
+  @media (max-width: 900px) { .split { grid-template-columns: 1fr; gap: 32px; } }
+  .split .sub { margin-bottom: 26px; }
+  ul.ticks { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+  ul.ticks li { display: flex; gap: 12px; align-items: baseline; color: var(--ink-2); }
+  ul.ticks li::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--herb); transform: translateY(-1px); }
+  ul.ticks b { color: var(--ink); font-weight: 600; }
+
+  .term { background: var(--term); color: var(--term-ink); border-radius: 18px; box-shadow: var(--shadow); overflow: hidden; font-family: "JetBrains Mono"; font-size: 13.5px; line-height: 1.7; }
+  .term .bar { display: flex; gap: 7px; padding: 13px 16px; border-bottom: 1px solid #23272E; }
+  .term .bar i { width: 11px; height: 11px; border-radius: 50%; background: #2C3038; }
+  .term .bar span { margin-left: auto; color: var(--term-2); font-size: 12px; }
+  .term pre { margin: 0; padding: 18px 20px 22px; overflow-x: auto; white-space: pre; }
+  .t-c { color: var(--term-2); } .t-p { color: #3DDC97; } .t-k { color: #9CC2FF; } .t-s { color: #FFD166; } .t-n { color: #FF8A82; } .t-q { color: #E8EAEE; font-weight: 500; }
+
+  /* github does the rest */
+  .jobs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  @media (max-width: 960px) { .jobs { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 560px) { .jobs { grid-template-columns: 1fr; } }
+  .job { border: 1px solid var(--rule); border-radius: 16px; padding: 20px; background: var(--card); }
+  .job code { font-size: 14px; font-weight: 500; }
+  .job .when { font-family: "JetBrains Mono"; font-size: 11.5px; color: var(--muted); margin: 4px 0 12px; }
+  .job p { margin: 0; color: var(--ink-2); font-size: 15px; }
+
+  /* setup */
+  .setup { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+  @media (max-width: 860px) { .setup { grid-template-columns: 1fr; } }
+  .setup .term pre { padding-top: 16px; }
+  .setup h3 { font-size: 20px; font-weight: 700; letter-spacing: -.02em; margin: 0 0 12px; }
+
+  footer { border-top: 1px solid var(--rule); padding: 36px 0 52px; color: var(--muted); font-size: 14px; }
+  footer .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  footer .brand { font-size: 17px; color: var(--ink); }
+  footer .brand img { width: 24px; height: 24px; border-radius: 6px; }
+  /* ---------- small screens ---------- */
+  html { overflow-x: clip; }
+  button, a { -webkit-tap-highlight-color: transparent; }
+  .menu, .mnav { display: none; }
+  .hero > *, .how > *, .split > *, .setup > *, .jobs > * { min-width: 0; }  /* let wide code scroll inside its box */
+  @media (max-width: 760px) {
+    .menu { display: inline-grid; place-items: center; width: 40px; height: 40px; margin-left: 2px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: var(--ink); cursor: pointer; }
+    .menu:hover { background: var(--bg-2); }
+    .menu .x, header.top.open .menu .ham { display: none; }
+    header.top.open .menu .x { display: block; }
+    nav .ghlink { padding: 10px; margin-left: 0; }
+    header.top.open .mnav { display: grid; }
+    .mnav { gap: 2px; padding-top: 6px; padding-bottom: 14px; border-top: 1px solid var(--rule); }
+    .mnav a { text-decoration: none; font-size: 17px; font-weight: 600; padding: 12px 10px; border-radius: 10px; }
+    .mnav a:active, .mnav a:hover { background: var(--bg-2); }
+    .split .term { order: 2; }
+  }
+  @media (max-width: 640px) {
+    body { font-size: 16px; }
+    .top-row { height: 56px; }
+    .brand { font-size: 19px; }
+    .brand img { width: 28px; height: 28px; }
+
+    .hero { padding: 32px 0 48px; min-height: calc(100vh - 56px); min-height: calc(100svh - 56px); }
+    .hero-art { max-width: 168px; }
+    .lede { margin-bottom: 28px; }
+    .hero-art .caption { margin-top: 12px; font-size: 12px; }
+    h1 { font-size: clamp(36px, 11vw, 46px); line-height: 1; margin-bottom: 18px; }
+    .install { width: 100%; max-width: 380px; font-size: 14px; }
+    .copy { width: 40px; height: 40px; }
+
+    section.block { padding: 64px 0; }
+    h2 { font-size: clamp(28px, 8.4vw, 34px); }
+    .sub { font-size: 16px; margin-bottom: 32px; }
+
+    .how { gap: 16px; }
+    .scenes { order: -1; }
+    .flow button { padding: 12px 12px 14px 10px; gap: 0 12px; grid-template-columns: 36px 1fr; }
+    .flow .chip { width: 36px; height: 36px; border-radius: 10px; }
+    .flow .t { font-size: 19px; line-height: 36px; }
+    .flow .d { font-size: 15px; }
+    .flow .bar { left: 10px; right: 12px; }
+    .gh-h, .gh-meta, .gh-row, .gh-body, .reacts, .bot { padding-left: 14px; padding-right: 14px; }
+    .gh-row .r { display: none; }
+
+    .term { border-radius: 14px; font-size: 12px; }
+    .term .bar { padding: 11px 14px; }
+    .term pre { padding: 14px 16px 18px; }
+    .job { padding: 18px; }
+    footer { padding: 28px 0 40px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap top-row">
+    <a class="brand" href="#"><img src="icon.svg" alt="" />skillet</a>
+    <nav>
+      <a href="#why">Why</a>
+      <a href="#how">How it works</a>
+      <a href="#templates">Templates</a>
+      <a href="#agents">Agents</a>
+      <a href="#setup">Set up</a>
+      <a class="ghlink" href="https://github.com/Anish98821/skillet" aria-label="GitHub">
+        <svg width="20" height="20" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button class="menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="mnav">
+        <svg class="ham" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        <svg class="x" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </nav>
+  </div>
+  <div class="wrap mnav" id="mnav">
+    <a href="#why">Why</a>
+    <a href="#how">How it works</a>
+    <a href="#templates">Templates</a>
+    <a href="#agents">Agents</a>
+    <a href="#setup">Set up</a>
+  </div>
+</header>
+
+<main>
+  <div class="wrap hero">
+    <div>
+      <h1>Your team's skills, <span class="earn">cooked</span> in one repo.</h1>
+      <p class="lede">A collaborative skills registry for your team.</p>
+      <div class="cta">
+        <div class="install"><span><span class="p">$</span> <span id="cmd">npm i -g skilletcli</span></span>
+          <button class="copy" type="button" aria-label="Copy install command" data-copy="npm i -g skilletcli">
+            <svg class="cp" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+            <svg class="ok" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="hero-art" aria-hidden="true">
+      <svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg"><defs><clipPath id="hc"><rect width="128" height="128" rx="29"/></clipPath></defs>
+        <g clip-path="url(#hc)"><rect width="128" height="128" fill="#FFFFFF"/>
+        <g transform="translate(64 64) scale(1.332) translate(-52 -69)">
+          <g class="veg">
+            <g transform="translate(-2 11) rotate(-11 52 86) translate(51 50) scale(0.75) translate(-51 -50)"><g fill="none" stroke="#A9AEB7" stroke-linecap="round">
+              <path d="M19 74 C20 46 34 26 56 24" stroke-width="3" stroke-opacity="0.1872"/>
+              <path d="M62 25 C72 28 79 36 81 46" stroke-width="3" stroke-opacity="0.1872"/>
+              <path d="M24 76 C25 66 28 60 31 57" stroke-width="2" stroke-opacity="0.1296"/>
+            </g></g>
+          </g>
+          <g class="pan"><g transform="translate(52 86) rotate(-21)"><g fill="#A9AEB7"><path transform="rotate(-8 27 0)" d="M27 -3.103 L77 -3.745 A3.745 3.745 0 0 1 77 3.745 L27 3.103Z"/><path d="M-31 0 L-25.17 12.34 Q-23.97 14.84 -20.67 14.84 L20.67 14.84 Q23.97 14.84 25.17 12.34 L31 0Z"/><ellipse cx="0" cy="0" rx="31" ry="6.5"/></g>
+            <ellipse cx="0" cy="0.4" rx="27.5" ry="4.6" fill="#3A3E45"/></g></g>
+          <g class="veg"><g transform="translate(-2 11) rotate(-11 52 86) translate(51 50) scale(0.75) translate(-51 -50)"><g transform="translate(34 47) rotate(42) scale(1.1467)"><circle r="8" fill="#F25C54"/><circle cx="-2.6" cy="-2.6" r="1.9" fill="#fff" fill-opacity=".55"/></g><g transform="translate(52 34) rotate(70) scale(1.1467)"><rect x="-6" y="-6" width="12" height="12" rx="3" fill="#FFD166"/></g><g transform="translate(69 44) rotate(94) scale(1.1467)"><path d="M-9 0 Q-1 -9 9 0 Q1 9 -9 0Z" fill="#3DDC97"/><path d="M-6 0 L6 0" stroke="#000" stroke-opacity=".18" stroke-width="1.1" stroke-linecap="round"/></g><g transform="translate(27 63) rotate(42) scale(1.1467)"><circle r="3.2" fill="#3DDC97"/></g><g transform="translate(74 61) rotate(42) scale(1.1467)"><circle r="3.2" fill="#F25C54"/></g><g transform="translate(40 29) rotate(27) scale(0.688)"><rect x="-6" y="-6" width="12" height="12" rx="3" fill="#FFD166"/></g><g transform="translate(62 21) rotate(12) scale(0.7453)"><path d="M-9 0 Q-1 -9 9 0 Q1 9 -9 0Z" fill="#3DDC97"/><path d="M-6 0 L6 0" stroke="#000" stroke-opacity=".18" stroke-width="1.1" stroke-linecap="round"/></g><g transform="translate(82 41) rotate(42) scale(0.6307)"><circle r="8" fill="#F25C54"/><circle cx="-2.6" cy="-2.6" r="1.9" fill="#fff" fill-opacity=".55"/></g></g></g>
+        </g></g></svg>
+      <p class="caption">let your team cook</p>
+    </div>
+  </div>
+
+
+  <section class="block" id="why">
+    <div class="wrap split">
+      <div>
+        <p class="kicker">why</p>
+        <h2>Everyone works differently.</h2>
+        <p class="sub">So why tie a whole team to the same skills? Let skills bend to each person, and let workflows grow from inside the team.</p>
+        <ul class="ticks">
+          <li><span><b>Customizable</b>: a skill asks each person how they work</span></li>
+          <li><span><b>Grown in the team</b>: anyone's workflow can become a proposal</span></li>
+          <li><span><b>Shared on merit</b>: teammates keep what actually helps them</span></li>
+        </ul>
+      </div>
+      <div class="why-art" aria-hidden="true">
+        <div class="tpl">
+          <div class="tpl-h"><span>org/record-demo</span><span>SKILL.md</span></div>
+          <code>Save recordings to <mark>{{save_dir}}</mark> in <mark>{{quality}}</mark>.</code>
+        </div>
+        <div class="fan">
+          <div class="who"><span class="pav" style="background:#FFD166">M</span><div><b>maya</b><code>Save recordings to <em>~/Videos/demos</em> in <em>4k</em>.</code></div></div>
+          <div class="who"><span class="pav" style="background:#9CC2FF">J</span><div><b>jon</b><code>Save recordings to <em>D:\clips</em> in <em>1080p</em>.</code></div></div>
+          <div class="who"><span class="pav" style="background:#3DDC97">S</span><div><b>sam</b><code>Save recordings to <em>~/Desktop/rec</em> in <em>720p</em>.</code></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="how">
+    <div class="wrap">
+      <p class="kicker">how it works</p>
+      <h2>Every step is on the record.</h2>
+      <p class="sub">Proposals, trials, votes and promotions are PRs, discussions and commits in your skills repo. Reviewable, revertible, auditable.</p>
+
+      <div class="how" data-step="1" style="--dur: 4200ms">
+        <ol class="flow">
+          <li style="--c: var(--yolk); --ci: var(--yolk-ink)" aria-current="step"><button type="button" data-go="1">
+            <span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+            <span class="t"><small>01</small>Propose</span>
+            <span class="d"><span>A PR into <code>proposal/</code> that merges itself once the check passes.</span></span>
+            <span class="cmd mono"><span>skillet propose ./record-demo</span></span>
+            <span class="bar"><i></i></span>
+          </button></li>
+          <li style="--c: var(--tomato); --ci: var(--tomato-ink)"><button type="button" data-go="2">
+            <span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4l12 8-12 8z"/></svg></span>
+            <span class="t"><small>02</small>Try</span>
+            <span class="d"><span>Installs into your project, for you only.</span></span>
+            <span class="cmd mono"><span>skillet try org/record-demo</span></span>
+            <span class="bar"><i></i></span>
+          </button></li>
+          <li style="--c: var(--herb); --ci: var(--herb-ink)"><button type="button" data-go="3">
+            <span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 11v9H4v-9zM7 11l4-8a2.5 2.5 0 0 1 3 2.6L13.5 10H19a2 2 0 0 1 2 2.3l-1.2 6A2 2 0 0 1 17.8 20H7"/></svg></span>
+            <span class="t"><small>03</small>Vote</span>
+            <span class="d"><span>A 👍 on the skill's discussion. The author's own doesn't count.</span></span>
+            <span class="cmd mono"><span>skillet vote org/record-demo</span></span>
+            <span class="bar"><i></i></span>
+          </button></li>
+          <li style="--c: var(--steel); --ci: var(--ink)"><button type="button" data-go="4">
+            <span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></span>
+            <span class="t"><small>04</small>Promote</span>
+            <span class="d"><span>Past the threshold, an admin moves it up a stage.</span></span>
+            <span class="cmd mono"><span>skillet promote org/record-demo recommended</span></span>
+            <span class="bar"><i></i></span>
+          </button></li>
+        </ol>
+
+        <div class="scenes" aria-hidden="true">
+          <div class="scene s1" style="--c: var(--yolk)">
+            <div class="scene-k">pull request</div>
+            <div class="gh">
+              <div class="gh-h"><span class="st merged">Merged</span><b>Propose record-demo <span class="n">#42</span></b></div>
+              <div class="gh-meta"><b>maya</b> merged 1 commit into <code>main</code></div>
+              <div class="gh-rows">
+                <div class="gh-row"><span class="add">+</span><code>org/proposal/record-demo/SKILL.md</code></div>
+                <div class="gh-row"><span class="add">+</span><code>org/proposal/record-demo/form.json</code></div>
+                <div class="gh-row"><span class="ok">✓</span><span>skillet / check</span><span class="r">own proposal · auto-merged</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="scene s2" style="--c: var(--tomato)">
+            <div class="scene-k">a teammate's terminal</div>
+            <div class="term">
+              <div class="bar"><i></i><i></i><i></i><span>~/work/payments</span></div>
+<pre><span class="t-p">$</span> skillet try org/record-demo
+<span class="t-q">? Where should demo videos be saved?</span> <span class="t-c">~/clips</span>
+<span class="t-q">? Recording quality</span> <span class="t-c">1080p</span>
+  <span class="t-p">+</span> org/record-demo
+Like it? skillet vote org/record-demo
+
+<span class="t-c"># only on jon's machine. nothing committed.</span></pre>
+            </div>
+          </div>
+
+          <div class="scene s3" style="--c: var(--herb)">
+            <div class="scene-k">discussion</div>
+            <div class="gh">
+              <div class="gh-h"><span class="st open">Open</span><b>org/record-demo</b></div>
+              <div class="gh-body">Record a demo of the current branch and save it where you like. 👍 to vote.</div>
+              <div class="reacts">
+                <span class="react">👍 <b class="v">0</b></span>
+                <span class="pavs"><span class="pav" style="background:#9CC2FF">J</span><span class="pav" style="background:#3DDC97">S</span><span class="pav" style="background:#FF9F8F">K</span><span class="pav" style="background:#C9B6FF">R</span><span class="pav" style="background:#FFD166">A</span></span>
+                <span class="meter"><i></i></span>
+                <span class="r" style="font-size:12px;color:var(--muted)">threshold 5</span>
+              </div>
+              <div class="bot"><img src="icon.svg" alt="" /><span>Added to <b>Ready to promote</b>. An admin can promote it with <code>skillet promote</code>.</span></div>
+            </div>
+          </div>
+
+          <div class="scene s4" style="--c: var(--steel)">
+            <div class="scene-k">promotion</div>
+            <div class="gh">
+              <div class="gh-h"><span class="st merged">Merged</span><b>Promote record-demo to recommended <span class="n">#57</span></b></div>
+              <div class="gh-meta"><b>admin</b> merged 1 commit into <code>main</code></div>
+              <div class="gh-rows">
+                <div class="gh-row"><span class="mv">→</span><code>org/proposal/ → org/recommended/record-demo</code></div>
+              </div>
+              <div class="bot"><img src="icon.svg" alt="" /><span>Now <b>recommended</b>: everyone in every project gets it on their next <code>skillet sync</code>, unless they opt out. 🎉</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="templates">
+    <div class="wrap split">
+      <div>
+        <p class="kicker">templates</p>
+        <h2>One skill, everyone's own answers.</h2>
+        <p class="sub">A skill can ask questions that fill its <code>{{placeholders}}</code>. Answers stay on each person's machine, per project.</p>
+        <ul class="ticks">
+          <li><span><b>string, path, choice, boolean</b> question types</span></li>
+          <li><span><b>Org-wide or per project</b>: project skills win on a name clash</span></li>
+          <li><span><b>Out of your git</b>: installs go to <code>.claude/skills</code>, ignored by a managed block</span></li>
+        </ul>
+      </div>
+      <div class="term">
+        <div class="bar"><i></i><i></i><i></i><span>form.json → skillet try</span></div>
+<pre><span class="t-c">// org/proposal/record-demo/form.json</span>
+{ <span class="t-k">"fields"</span>: [
+  { <span class="t-k">"key"</span>: <span class="t-s">"save_dir"</span>, <span class="t-k">"type"</span>: <span class="t-s">"path"</span>,
+    <span class="t-k">"question"</span>: <span class="t-s">"Where should demo videos be saved?"</span> },
+  { <span class="t-k">"key"</span>: <span class="t-s">"quality"</span>, <span class="t-k">"type"</span>: <span class="t-s">"choice"</span>,
+    <span class="t-k">"options"</span>: [<span class="t-s">"720p"</span>, <span class="t-s">"1080p"</span>, <span class="t-s">"4k"</span>] }
+]}
+
+<span class="t-p">$</span> skillet try org/record-demo
+<span class="t-q">? Where should demo videos be saved?</span> <span class="t-c">~/Videos/demos</span>
+<span class="t-q">? Recording quality</span> <span class="t-c">1080p</span>
+  <span class="t-p">+</span> org/record-demo
+Like it? skillet vote org/record-demo</pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="agents">
+    <div class="wrap split">
+      <div class="term">
+        <div class="bar"><i></i><i></i><i></i><span>exit 3</span></div>
+<pre><span class="t-p">$</span> skillet try org/record-demo --json
+{
+  <span class="t-k">"status"</span>: <span class="t-s">"needs_input"</span>,
+  <span class="t-k">"questions"</span>: [
+    { <span class="t-k">"skill"</span>: <span class="t-s">"record-demo"</span>, <span class="t-k">"key"</span>: <span class="t-s">"save_dir"</span>,
+      <span class="t-k">"question"</span>: <span class="t-s">"Where should demo videos be saved?"</span> }
+  ]
+}
+
+<span class="t-p">$</span> skillet config record-demo --set save_dir=~/clips
+<span class="t-p">$</span> skillet propose ./my-skill --json
+{ <span class="t-k">"status"</span>: <span class="t-s">"confirm_required"</span>, <span class="t-k">"plan"</span>: <span class="t-s">"open PR …"</span> }  <span class="t-c"># exit 4</span></pre>
+      </div>
+      <div>
+        <p class="kicker">built for agents</p>
+        <h2>Claude can drive it.</h2>
+        <p class="sub">Outside a terminal the CLI never waits on a prompt. It answers in JSON and exits with a stable code.</p>
+        <ul class="ticks">
+          <li><span><b>3 needs_input</b>: here are the questions to ask the user</span></li>
+          <li><span><b>4 confirm_required</b>: here's the plan, rerun with <code>--yes</code></span></li>
+          <li><span><b>A bundled skill</b> tells Claude to pass questions on, never invent answers</span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="github">
+    <div class="wrap">
+      <p class="kicker">no server</p>
+      <h2>GitHub does the rest.</h2>
+      <p class="sub">Access, history, review and votes already live there. One action enforces the rules.</p>
+      <div class="jobs">
+        <div class="job"><code>check</code><div class="when">pull requests</div><p>Proposals merge themselves. Stage changes wait for an admin.</p></div>
+        <div class="job"><code>index</code><div class="when">pushes · every 6h</div><p>Opens discussions, counts 👍, writes <code>catalog.json</code>.</p></div>
+        <div class="job"><code>guard</code><div class="when">pushes</div><p>Reverts protected changes no admin approved. Branch protection for free plans.</p></div>
+        <div class="job"><code>promote</code><div class="when">workflow dispatch</div><p>Moves a skill up a stage through a PR.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="setup">
+    <div class="wrap">
+      <p class="kicker">set up</p>
+      <h2>Two repos, a few minutes.</h2>
+      <p class="sub">One skills repo for the team, then a line in each product repo.</p>
+      <div class="setup">
+        <div>
+          <h3>The skills repo</h3>
+          <div class="term"><pre><span class="t-c"># create a repo from template/, then:</span>
+<span class="t-k">skillet.json</span>       admins, vote threshold
+<span class="t-k">Discussions</span>        on
+<span class="t-k">Actions</span>            read + write, may open PRs
+<span class="t-p">$</span> git push       <span class="t-c"># first run writes catalog.json</span></pre></div>
+        </div>
+        <div>
+          <h3>A product repo</h3>
+          <div class="term"><pre><span class="t-p">$</span> npm i -g skilletcli
+<span class="t-p">$</span> skillet init payments --repo acme/skills
+<span class="t-c"># commit .skillet; teammates just run:</span>
+<span class="t-p">$</span> skillet init
+  <span class="t-p">+</span> org/review-pr
+  <span class="t-p">+</span> payments/ledger-checks</pre></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="#"><img src="icon.svg" alt="" />skillet</a>
+    <span>MIT · <a href="https://github.com/Anish98821/skillet">GitHub</a></span>
+  </div>
+</footer>
+
+<script>
+  (() => {
+    const top = document.querySelector("header.top"), btn = top.querySelector(".menu");
+    const set = (open) => { top.classList.toggle("open", open); btn.setAttribute("aria-expanded", open); };
+    btn.addEventListener("click", () => set(!top.classList.contains("open")));
+    top.querySelectorAll(".mnav a").forEach((a) => a.addEventListener("click", () => set(false)));
+    addEventListener("keydown", (e) => { if (e.key === "Escape") set(false); });
+    matchMedia("(min-width: 761px)").addEventListener("change", (e) => { if (e.matches) set(false); });
+  })();
+  document.querySelectorAll(".copy").forEach(b => b.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); } catch { return; }
+    b.classList.add("done"); setTimeout(() => b.classList.remove("done"), 1400);
+  }));
+  // how it works: auto-plays the four steps; click one to jump
+  (() => {
+    const how = document.querySelector(".how");
+    if (!how) return;
+    const items = [...how.querySelectorAll(".flow li")];
+    const scene3 = how.querySelector(".scene.s3"), vEl = scene3.querySelector(".v");
+    const dur = parseInt(getComputedStyle(how).getPropertyValue("--dur")) || 4200;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let step = 1, timer = 0, voteTimer = 0, visible = false, hovered = false;
+
+    function votes(count) {
+      clearInterval(voteTimer);
+      let v = count && !still ? 0 : 5;
+      const set = () => { vEl.textContent = v; scene3.style.setProperty("--v", v); };
+      set();
+      if (v < 5) voteTimer = setInterval(() => { v++; set(); if (v >= 5) clearInterval(voteTimer); }, 420);
+    }
+
+    function restartBar() {
+      const bar = items[step - 1].querySelector(".bar i");
+      bar.style.animation = "none"; bar.offsetWidth; bar.style.animation = "";
+    }
+
+    function show(n) {
+      step = n;
+      how.dataset.step = n;
+      items.forEach((li) => li.removeAttribute("aria-current"));
+      items[n - 1].setAttribute("aria-current", "step");
+      if (n === 3) votes(true);
+      restartBar();
+    }
+
+    function play() {
+      clearInterval(timer);
+      const on = visible && !hovered && !still;
+      how.classList.toggle("playing", on);
+      if (on) { restartBar(); timer = setInterval(() => show(step % 4 + 1), dur); }
+    }
+
+    how.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-go]");
+      if (b) { show(+b.dataset.go); play(); }
+    });
+    // only a mouse pauses it: a tap jumps to a step and playing carries on from there
+    how.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") { hovered = true; play(); } });
+    how.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") { hovered = false; play(); } });
+    new IntersectionObserver(([e]) => { visible = e.isIntersecting; play(); }, { threshold: .35 }).observe(how);
+    show(1);
+  })();
+</script>
+</body>
+</html>

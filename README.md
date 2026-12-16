@@ -1,8 +1,35 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/banner-dark.svg" />
+    <img src="docs/banner.svg" alt="skillet: team Claude skills that earn their way in" width="600" />
+  </picture>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT license" />
+  <img src="https://img.shields.io/badge/GitHub_Action-v1-2088FF?style=flat-square&logo=githubactions&logoColor=white" alt="GitHub Action v1" />
+  <img src="https://img.shields.io/badge/Claude-skills-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude skills" />
+  <img src="https://img.shields.io/badge/server-none-3DDC97?style=flat-square" alt="No server" />
+</p>
+
+<p align="center">
+  <a href="https://anish98821.github.io/skillet/">Website</a> ·
+  <a href="docs/DESIGN.md">Design</a> ·
+  <a href="docs/OPEN_QUESTIONS.md">Open questions</a>
+</p>
+
 # skillet
 
-How each person works with Claude is personal. A team's skills shouldn't be pushed on everyone top-down, and good personal skills shouldn't stay hidden either.
+**Your team's Claude skills, in one GitHub repo, where they earn their way in.**
 
-Skillet keeps a team's Claude skills in **one GitHub repo**, where they earn their way in:
+- **Bottom-up.** Anyone can propose a skill. Teammates try it, vote, and the good ones get promoted.
+- **Personal by default.** Skills are templates, so each person answers their own questions.
+- **Built for agents.** JSON output, stable exit codes, and a bundled skill that teaches Claude the CLI.
+- **No server.** GitHub handles access, history, review and votes.
+
+## How it works
+
+How each person works with Claude is personal. A team's skills shouldn't be pushed on everyone top-down, and good personal skills shouldn't stay hidden either. So a skill moves through four steps:
 
 1. **Propose.** `skillet propose ./my-skill` opens a PR into `proposal/`. It merges itself once the check passes.
 2. **Try.** A teammate runs `skillet try org/my-skill`. It installs into their project for them only.
@@ -12,8 +39,6 @@ Skillet keeps a team's Claude skills in **one GitHub repo**, where they earn the
 Skills can be **templates**. A skill that saves files can ask each person where. Answers are kept per person and per project, on their own machine.
 
 Skillet is built for **agents**. The CLI never waits on a prompt when it isn't in a terminal. It answers in JSON with stable exit codes, and it ships a `skillet` skill that teaches Claude to drive it, including passing template questions on to the user.
-
-There's no server. GitHub handles access, history, review and votes.
 
 ## An org skills repo
 
