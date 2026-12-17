@@ -3,6 +3,7 @@ import { ensureSelfSkill, GitHubError } from "@skillet/core";
 import skillMd from "../skill/SKILL.md";
 import * as cmd from "./commands.js";
 import { CliError, describeQuestions, EXIT, makeIo, usage } from "./io.js";
+import { banner, err as e2, M, out } from "./ui.js";
 
 declare const VERSION: string;
 
@@ -38,6 +39,18 @@ Options
 Exit codes: 0 ok, 1 error, 2 usage, 3 needs answers, 4 needs --yes.
 Agents: read ~/.claude/skills/skillet/SKILL.md, and always pass --json.
 Auth: GITHUB_TOKEN, GH_TOKEN or \`gh auth token\`.`;
+
+/** HELP with the banner and colour, for a terminal. */
+function prettyHelp(): string {
+  const body = HELP.split("\n").slice(2).map((l) => {
+    if (/^[A-Z][a-z]+( [a-z]+)*$/.test(l)) return M + out.bold(l);
+    const m = /^(\s+)(skillet \S+(?: [^\s].*?)?|--[\w-]+(?: <\w+>| k=v)?|--repo, .*)(\s{2,})(.*)$/.exec(l);
+    if (m) return M + m[1] + out.brand(m[2]) + m[3] + out.dim(m[4]);
+    if (/^\s+skillet /.test(l)) return M + out.brand(l);
+    return M + out.dim(l);
+  });
+  return [banner(), ...body, ""].join("\n");
+}
 
 function parse() {
   try {
@@ -124,12 +137,12 @@ async function main(): Promise<number> {
   }
   if (!name || v.help || name === "help") {
     if (json) emit({ status: "ok", help: HELP });
-    else console.log(HELP);
+    else console.log(process.stdout.isTTY ? prettyHelp() : HELP);
     return EXIT.ok;
   }
 
   const io = makeIo({ json: !!v.json, noInput: !!v["no-input"] });
-  if (selfSkill) io.say(`(installed the skillet skill for Claude at ${selfSkill})\n`);
+  if (selfSkill) io.say(`${M}${out.ok("✓")} ${out.dim(`Installed the skillet skill for Claude at ${selfSkill}`)}\n`);
   const ctx = new cmd.Ctx(io, {
     json: !!v.json,
     yes: !!v.yes,
@@ -153,7 +166,7 @@ async function main(): Promise<number> {
     if (json) {
       emit({ status, ...(failed ? { code: "install_failed", message: "some skills couldn't be installed" } : {}), ...result, ...(selfSkill ? { selfSkill } : {}) });
     } else if (waiting) {
-      console.log("\nSome skills need your answers before they install:");
+      console.log("");
       for (const l of describeQuestions(result.questions!)) console.log(l);
     }
     return failed ? EXIT.error : waiting ? EXIT.needsInput : EXIT.ok;
@@ -166,7 +179,13 @@ async function main(): Promise<number> {
       const status = err.exit === EXIT.confirm ? "confirm_required" : err.exit === EXIT.needsInput ? "needs_input" : "error";
       emit({ status, code: err.code, message: err.message, ...err.extra });
     } else {
-      console.error(err.code === "error" || err.code === "usage" || err.code === "confirm_required" ? err.message : `${err.message} (${err.code})`);
+      if (err.code === "confirm_required") {
+        const [what, ...rest] = err.message.split("\n");
+        console.error(`${M}${e2.warn("→")} ${what}`);
+        for (const r of rest) console.error(`${M}  ${e2.dim(r.replace("--yes", e2.warn("--yes")))}`);
+      } else {
+        console.error(`${M}${e2.bad("✗")} ${err.message}${err.code === "error" || err.code === "usage" ? "" : `  ${e2.dim(err.code)}`}`);
+      }
       if (process.env.SKILLET_DEBUG && !(e instanceof CliError)) console.error((e as Error).stack);
     }
     return err.exit;

@@ -33,7 +33,7 @@ Install with `npm i -g skilletcli`. The command is `skillet`. It needs a GitHub 
 
 On exit 3 the result has `questions`, each with `skill`, `key`, `question`, `type` (`string`, `path`, `choice`, `boolean`), `required`, and maybe `default`, `options`, `help`, `previous`.
 
-1. **Ask the user every question.** Use its exact wording. Show the `default`, the `options`, and `previous` (what they answered in another project). Group the questions by skill.
+1. **Ask the user every question.** Use its exact wording. Show the `default`, the `options` (suggestions: any other answer is fine too), and `previous` (what they answered in another project). Group the questions by skill.
 2. **Never make up an answer, and never take a default on your own.** Use a default only when the user says to ("use the defaults" means pass `--defaults`).
 3. Pass the answers back, then rerun what you were doing:
    - one skill: `skillet config <skill> --set key=value --set key2=value2 --json`

@@ -19,6 +19,7 @@ import {
   loadRemote,
   loadValues,
   LocalSkillError,
+  missingFields,
   normalizeAnswer,
   ORG_SCOPE,
   parseRepo,
@@ -40,6 +41,7 @@ import {
   writeProjectFile,
   countVotes,
   type CatalogEntry,
+  type FormField,
   type Lock,
   type NewFile,
   type Project,
@@ -49,6 +51,7 @@ import {
   type Stage,
 } from "@skillet/core";
 import { CliError, EXIT, pad, truncate, usage, type Io } from "./io.js";
+import { banner, M, out as c, rule, spin, stage, stageMark } from "./ui.js";
 
 export interface Opts {
   json: boolean;
@@ -109,7 +112,7 @@ export class Ctx {
 
   async state(repo: string, ref?: string): Promise<RemoteState> {
     try {
-      return await loadRemote(this.gh(), parseRepo(repo), ref);
+      return await spin(`reading ${repo}`, !this.opts.json, () => loadRemote(this.gh(), parseRepo(repo), ref));
     } catch (e) {
       if (e instanceof GitHubError && e.status === 404) throw new CliError("repo_not_found", `can't read ${repo}: it doesn't exist or your token can't see it`);
       throw e;
@@ -174,14 +177,12 @@ async function readAnswersArg(arg: string): Promise<Record<string, Record<string
 async function confirmOrStop(ctx: Ctx, action: string, plan: Record<string, unknown>): Promise<void> {
   if (ctx.opts.yes) return;
   if (ctx.io.interactive) {
-    ctx.io.say(action);
+    ctx.io.say(`${M}${c.warn("→")} ${action}`);
     if (await ctx.io.confirm("Go ahead?")) return;
     throw new CliError("cancelled", "cancelled");
   }
   throw new CliError("confirm_required", `${action}\nRerun with --yes to do it.`, EXIT.confirm, { plan });
 }
-
-const stageLabel = (s: Stage) => s;
 
 // ---- sync ----
 
@@ -194,6 +195,75 @@ interface SyncReport extends Result {
   questions: Question[];
   failed: { id: string; message: string }[];
 }
+
+/** Ask one skill's unanswered questions at the terminal, filling `answers`. */
+async function askSkill(io: Io, project: Project, entry: CatalogEntry, fields: FormField[], answers: Record<string, string>) {
+  io.say(`\n${M}${c.warn("┌")} ${c.bold(entry.id)} ${c.dim(`needs ${fields.length === 1 ? "an answer" : "a few answers"}`)}`);
+  const qs = toQuestions(entry, fields, await answersElsewhere(project.repo, project.project, entry.id));
+  for (let i = 0; i < fields.length; i++) answers[fields[i].key] = await io.ask(fields[i], qs[i]);
+}
+
+/**
+ * First-time setup at a terminal, in two stages. Required (mandated) skills are listed and their
+ * questions asked; then the optional ones (recommended, ticked by default, and proposals to try)
+ * are picked from a checklist and theirs asked. Returns the lock and answers for runSync to apply.
+ */
+async function setupStages(ctx: Ctx, p: Project, state: RemoteState): Promise<{ lock: Lock; values: ProjectValues }> {
+  const { io } = ctx;
+  const lock = await readLock(p.root, p.repo, p.project);
+  const values = await loadValues(p.repo, p.project);
+  const offered = skillsForProject(state.skills, p.project);
+  const required = offered.filter((e) => e.stage === "mandated");
+  const optional = [
+    ...offered.filter((e) => e.stage === "recommended"),
+    ...offered.filter((e) => e.stage === "proposal").sort((a, b) => b.votes - a.votes),
+  ];
+  const cols = process.stdout.columns || 100;
+  const askAll = async (entries: CatalogEntry[]) => {
+    for (const e of entries) {
+      const missing = missingFields(e.form, values[e.id]);
+      if (missing.length) await askSkill(io, p, e, missing, (values[e.id] ??= {}));
+    }
+  };
+
+  if (required.length) {
+    const w = Math.max(...required.map((e) => e.id.length)) + 3;
+    io.say(rule(c, `Required · ${required.length}`));
+    for (const e of required) io.say(`${M}${c.mandated(stageMark.mandated)} ${pad(e.id, w)}${c.dim(truncate(e.description, Math.max(20, cols - w - 8)))}`);
+    io.say("");
+    await io.pause(`Installing ${required.length} required skill${required.length === 1 ? "" : "s"} · Enter to continue`);
+    await askAll(required);
+    io.say("");
+  }
+
+  if (optional.length) {
+    io.say(rule(c, `Optional · ${optional.length}`));
+    const w = Math.max(...optional.map((e) => e.id.length)) + 3;
+    const picked = await io.checklist(
+      "Which do you want?",
+      optional.map((e) => ({
+        label: e.id,
+        note: truncate(`${e.stage === "proposal" ? `proposal ▲ ${e.votes} · ` : ""}${e.description}`, Math.max(20, cols - w - 14)),
+        checked: e.stage === "recommended" ? !lock.optOut.includes(e.id) : lock.tried.includes(e.id),
+      })),
+    );
+    optional.forEach((e, k) => {
+      const list = e.stage === "recommended" ? lock.optOut : lock.tried;
+      const listed = list.includes(e.id);
+      // Recommended skills are on unless opted out; proposals are off unless tried.
+      const wantListed = e.stage === "recommended" ? !picked[k] : picked[k];
+      if (wantListed && !listed) list.push(e.id);
+      if (!wantListed && listed) list.splice(list.indexOf(e.id), 1);
+    });
+    await askAll(optional.filter((_, k) => picked[k]));
+    io.say("");
+  }
+
+  await saveValues(p.repo, p.project, values);
+  return { lock, values };
+}
+
+const stagesWanted = (ctx: Ctx) => ctx.io.interactive && !ctx.opts.defaults && !ctx.opts.answers;
 
 /** Bring the project's installed skills in line with the repo. */
 export async function runSync(ctx: Ctx, project: Project, opts: { state?: RemoteState; lock?: Lock; values?: ProjectValues } = {}): Promise<SyncReport> {
@@ -213,10 +283,7 @@ export async function runSync(ctx: Ctx, project: Project, opts: { state?: Remote
     for (const w of plan.waiting) {
       const answers = (values[w.entry.id] ??= {});
       if (io.interactive) {
-        io.say(`\n${w.entry.id} needs ${w.fields.length === 1 ? "an answer" : "a few answers"}:`);
-        const elsewhere = await answersElsewhere(project.repo, project.project, w.entry.id);
-        const qs = toQuestions(w.entry, w.fields, elsewhere);
-        for (let i = 0; i < w.fields.length; i++) answers[w.fields[i].key] = await io.ask(w.fields[i], qs[i]);
+        await askSkill(io, project, w.entry, w.fields, answers);
       } else {
         for (const f of w.fields) {
           if (f.default === undefined && f.required) continue;
@@ -255,12 +322,13 @@ export async function runSync(ctx: Ctx, project: Project, opts: { state?: Remote
     report.questions.push(...toQuestions(w.entry, w.fields, await answersElsewhere(project.repo, project.project, w.entry.id)));
   }
 
-  io.say(`${project.project} · ${project.repo}`);
-  for (const i of report.installed) io.say(`  + ${i.id}${i.reason === "new" ? "" : i.reason === "answers" ? " (new answers)" : " (updated)"}`);
-  for (const r of report.removed) io.say(`  - ${r.id}${r.reason === "gone" ? " (deleted from the repo)" : ""}`);
-  for (const f of report.failed) io.say(`  ! ${f.id}: ${f.message}`);
-  if (report.unchanged.length) io.say(`  ${report.unchanged.length} up to date`);
-  if (!report.installed.length && !report.removed.length && !report.unchanged.length && !plan.waiting.length) io.say("  No skills for this project yet.");
+  io.say(`${M}${c.bold(project.project)} ${c.dim("·")} ${c.dim(project.repo)}`);
+  const w = Math.max(0, ...report.installed.map((i) => i.id.length), ...report.removed.map((r) => r.id.length)) + 3;
+  for (const i of report.installed) io.say(`${M}${c.ok("+")} ${pad(i.id, w)}${c.dim(i.reason === "new" ? "installed" : i.reason === "answers" ? "new answers" : "updated")}`);
+  for (const r of report.removed) io.say(`${M}${c.bad("−")} ${pad(r.id, w)}${c.dim(r.reason === "gone" ? "deleted from the repo" : "removed")}`);
+  for (const f of report.failed) io.say(`${M}${c.bad("✗")} ${f.id}  ${c.bad(f.message)}`);
+  if (report.unchanged.length) io.say(`${M}${c.ok("✓")} ${c.dim(`${report.unchanged.length} up to date`)}`);
+  if (!report.installed.length && !report.removed.length && !report.unchanged.length && !plan.waiting.length) io.say(`${M}${c.dim("○ No skills for this project yet.")}`);
   return report;
 }
 
@@ -273,13 +341,17 @@ export async function init(ctx: Ctx, projectArg?: string): Promise<Result> {
   if (existing) {
     const differs = (projectArg && projectArg !== existing.project) || (opts.repo && repoString(parseRepo(opts.repo)) !== existing.repo);
     if (!differs) {
-      const report = await runSync(ctx, existing);
+      // Re-running init at a terminal walks through the stages again, so skills can be re-picked.
+      const state = await ctx.state(existing.repo, opts.ref ?? existing.ref);
+      const staged = stagesWanted(ctx) ? await setupStages(ctx, existing, state) : {};
+      const report = await runSync(ctx, existing, { state, ...staged });
       return { ...report, created: false, root: existing.root };
     }
     if (!opts.force) {
       throw new CliError("project_mismatch", `${join(existing.root, ".skillet")} says ${existing.project} from ${existing.repo}; pass --force to change it`);
     }
   }
+  io.say(banner());
   let project = projectArg ?? existing?.project;
   let repo = opts.repo ? repoString(parseRepo(opts.repo)) : existing?.repo;
   if ((!project || !repo) && !io.interactive) {
@@ -288,7 +360,7 @@ export async function init(ctx: Ctx, projectArg?: string): Promise<Result> {
   if (!repo) repo = repoString(parseRepo(await ask(io, "Org skills repo (owner/repo)")));
   const state = await ctx.state(repo, opts.ref);
   if (!project) {
-    if (state.projects.length) io.say(`Projects in ${repo}: ${state.projects.join(", ")}`);
+    if (state.projects.length) io.say(`${M}${c.dim("Projects in")} ${repo}${c.dim(":")} ${state.projects.map((p) => c.brand(p)).join(c.dim(", "))}`);
     project = (await ask(io, "Project id")).trim();
   }
   if (!isProjectId(project)) throw new CliError("bad_project", `project "${project}" must be lowercase letters, digits and hyphens, and not "org"`);
@@ -296,9 +368,12 @@ export async function init(ctx: Ctx, projectArg?: string): Promise<Result> {
   await writeProjectFile(root, { repo, project, ...(opts.ref ? { ref: opts.ref } : {}) });
   const p: Project = { repo, project, root, ...(opts.ref ? { ref: opts.ref } : {}) };
   const isNew = !state.projects.includes(project);
-  io.say(`Wrote .skillet (${project} · ${repo}). Commit it so teammates get the same skills.`);
-  if (isNew) io.say(`${repo} has no projects/${project}/ yet, so this project gets the org skills only.`);
-  const report = await runSync(ctx, p, { state });
+  io.say(`${M}${c.ok("✓")} Wrote ${c.bold(".skillet")}  ${c.dim(`${project} · ${repo}`)}`);
+  io.say(`${M}  ${c.dim("Commit it so teammates get the same skills.")}`);
+  if (isNew) io.say(`${M}${c.warn("!")} ${repo} has no ${c.bold(`projects/${project}/`)} yet, so this project gets the org skills only.`);
+  io.say("");
+  const staged = stagesWanted(ctx) ? await setupStages(ctx, p, state) : {};
+  const report = await runSync(ctx, p, { state, ...staged });
   return { ...report, created: true, root, newProject: isNew };
 }
 
@@ -334,17 +409,20 @@ export async function list(ctx: Ctx): Promise<Result> {
     optedOut: !!lock?.optOut.includes(s.id),
   }));
   const { io } = ctx;
-  io.say(`${state.config.name} · ${repo}${inProject ? ` · ${project!.project}` : ""}`);
-  if (!rows.length) io.say("  No skills yet.");
+  io.say(`${M}${c.bold(state.config.name)} ${c.dim("·")} ${c.dim(repo)}${inProject ? ` ${c.dim("·")} ${c.brand(project!.project)}` : ""}`);
+  io.say("");
+  if (!rows.length) io.say(`${M}${c.dim("○ No skills yet.")}`);
   const w = Math.min(40, Math.max(0, ...rows.map((r) => r.id.length)) + 2);
   const cols = process.stdout.columns || 100;
   for (const r of rows) {
-    const mark = r.installed ? "✓" : r.optedOut ? "×" : " ";
-    const extra = r.stage === "proposal" ? `△${r.votes}${r.ready ? " ready" : ""}` : "";
-    io.say(`${mark} ${pad(stageLabel(r.stage), 12)}${pad(r.id, w)}${pad(extra, 10)}${truncate(r.description, Math.max(20, cols - w - 26))}`);
+    const mark = r.installed ? c.ok("✓") : r.optedOut ? c.bad("×") : " ";
+    const st = stage(c, r.stage) + " ".repeat(15 - r.stage.length - 2);
+    const votes = r.stage === "proposal" ? `▲ ${r.votes}${r.ready ? " ready" : ""}` : "";
+    const v = r.stage === "proposal" ? (r.ready ? c.ok(pad(votes, 9)) : c.warn(pad(votes, 9))) : pad("", 9);
+    io.say(`${M}${mark} ${st}${c.bold(pad(r.id, w))}${v}${c.dim(truncate(r.description, Math.max(20, cols - w - 30)))}`);
   }
-  if (rows.length) io.say("\n✓ installed  × opted out  △ votes");
-  if (state.problems.length) io.say(`\n${state.problems.length} skill folder(s) have problems and are hidden; the repo's check lists them.`);
+  if (rows.length) io.say(`\n${M}${c.dim(`✓ installed   × opted out   ▲ votes   ${stageMark.proposal} proposal   ${stageMark.recommended} recommended   ${stageMark.mandated} mandated`)}`);
+  if (state.problems.length) io.say(`\n${M}${c.warn("!")} ${state.problems.length} skill folder(s) have problems and are hidden; the repo's check lists them.`);
   return { repo, project: inProject ? project!.project : null, skills: rows };
 }
 
@@ -356,13 +434,17 @@ export async function show(ctx: Ctx, query?: string): Promise<Result> {
   const entry = resolveSkill(state, query, project?.repo === repo ? project.project : undefined);
   const md = await ctx.gh().getText(state.repo, `${entry.path}/SKILL.md`, state.ref);
   const { io } = ctx;
-  io.say(`${entry.id} · ${entry.stage}${entry.author ? ` · by ${entry.author}` : ""}${entry.discussion ? ` · △${entry.votes} ${entry.discussion.url}` : ""}`);
+  io.say(`${M}${c.bold(entry.id)}  ${stage(c, entry.stage)}${entry.author ? `  ${c.dim("by")} ${entry.author}` : ""}${entry.discussion ? `  ${c.warn(`▲ ${entry.votes}`)}` : ""}`);
+  if (entry.discussion) io.say(`${M}${c.url(entry.discussion.url)}`);
   if (entry.form.length) {
-    io.say("\nAsks:");
-    for (const f of entry.form) io.say(`  ${f.key}: ${f.question}${f.default !== undefined ? ` [${f.default}]` : ""}`);
+    io.say("");
+    io.say(rule(c, "asks"));
+    const kw = Math.max(...entry.form.map((f) => f.key.length)) + 2;
+    for (const f of entry.form) io.say(`${M}${c.brand(pad(f.key, kw))}${f.question}${f.default !== undefined ? c.dim(` [${f.default}]`) : ""}`);
   }
   io.say("");
-  io.say(md ?? "(SKILL.md not found)");
+  io.say(rule(c, "SKILL.md"));
+  io.say((md ?? "(SKILL.md not found)").replace(/\{\{\s*[\w.-]+\s*\}\}/g, (m) => c.brand(m)).replace(/^(#+ .*)$/gm, (m) => c.bold(m)).replace(/^---$/gm, (m) => c.dim(m)).replace(/^/gm, M));
   const { files: _f, ...rest } = entry;
   return { skill: { ...rest, discussion: entry.discussion?.url ?? null }, skillMd: md };
 }
@@ -378,7 +460,7 @@ export async function tryCmd(ctx: Ctx, query?: string): Promise<Result> {
     if (!lock.tried.includes(entry.id)) throw new CliError("not_tried", `you're not trying ${entry.id}`);
     lock.tried = lock.tried.filter((id) => id !== entry.id);
     const report = await runSync(ctx, project, { state, lock, values });
-    if (entry.stage !== "proposal") ctx.io.say(`${entry.id} is ${entry.stage}, so it stays installed.`);
+    if (entry.stage !== "proposal") ctx.io.say(`${M}${c.dim(`${entry.id} is ${entry.stage}, so it stays installed.`)}`);
     return { ...report, skill: entry.id, trying: false };
   }
   if (entry.stage === "mandated") throw new CliError("already_installed", `${entry.id} is mandated, so it's already installed`);
@@ -390,7 +472,7 @@ export async function tryCmd(ctx: Ctx, query?: string): Promise<Result> {
   if (entry.stage === "recommended") lock.optOut = lock.optOut.filter((id) => id !== entry.id);
   else if (!lock.tried.includes(entry.id)) lock.tried.push(entry.id);
   const report = await runSync(ctx, project, { state, lock, values });
-  if (entry.discussion && report.installed.some((i) => i.id === entry.id)) ctx.io.say(`Like it? skillet vote ${entry.id}`);
+  if (entry.discussion && report.installed.some((i) => i.id === entry.id)) ctx.io.say(`\n${M}${c.warn("▲")} Like it? ${c.brand(`skillet vote ${entry.id}`)}`);
   return { ...report, skill: entry.id, trying: true };
 }
 
@@ -426,7 +508,9 @@ export async function config(ctx: Ctx, query?: string): Promise<Result> {
   } else {
     const answers = values[entry.id] ?? {};
     const questions = toQuestions(entry, entry.form, await answersElsewhere(project.repo, project.project, entry.id));
-    for (const q of questions) io.say(`${q.key} = ${answers[q.key] ?? "(not answered)"}    ${q.question}`);
+    io.say(`${M}${c.bold(entry.id)}`);
+    const kw = Math.max(...questions.map((q) => q.key.length)) + 2;
+    for (const q of questions) io.say(`${M}${c.brand(pad(q.key, kw))}${answers[q.key] !== undefined ? c.bold(answers[q.key]) : c.warn("not answered")}  ${c.dim(q.question)}`);
     return { skill: entry.id, answers, questions: [], fields: questions };
   }
   await saveValues(project.repo, project.project, values);
@@ -448,14 +532,14 @@ export async function vote(ctx: Ctx, query?: string): Promise<Result> {
   const { login } = await gh.viewer();
   if (on && entry.author === login.toLowerCase()) throw new CliError("own_skill", `${entry.id} is yours; votes from its author don't count`);
   if (d.viewerHasReacted === on) {
-    ctx.io.say(on ? `You already voted for ${entry.id}.` : `You haven't voted for ${entry.id}.`);
+    ctx.io.say(`${M}${c.dim(on ? `You already voted for ${entry.id}.` : `You haven't voted for ${entry.id}.`)}`);
     return { skill: entry.id, voted: on, changed: false, votes: countVotes(d, [d.author, entry.author]), discussion: d.url };
   }
   await confirmOrStop(ctx, `${on ? "Add" : "Remove"} your 👍 ${on ? "on" : "from"} ${d.url} (${entry.id}).`, { action: on ? "vote" : "unvote", skill: entry.id, discussion: d.url });
   await gh.setThumbsUp(d.id, on);
   const after = (await gh.getDiscussion(state.repo, entry.discussion.number)) ?? d;
   const votes = countVotes(after, [after.author, entry.author]);
-  ctx.io.say(`${on ? "▲" : "▽"} ${entry.id}: ${votes} vote${votes === 1 ? "" : "s"}`);
+  ctx.io.say(`${M}${on ? c.ok("▲") : c.dim("▽")} ${c.bold(entry.id)}  ${c.warn(`${votes} vote${votes === 1 ? "" : "s"}`)}`);
   return { skill: entry.id, voted: on, changed: true, votes, discussion: d.url };
 }
 
@@ -518,9 +602,10 @@ export async function propose(ctx: Ctx, folder?: string): Promise<Result> {
     .filter((l, i, a) => l || a[i - 1])
     .join("\n");
   const pr = await gh.createPull(state.repo, branch, state.ref, title, body);
-  ctx.io.say(`${title}: ${pr.html_url}`);
-  ctx.io.say("It merges itself once the check passes. After that, teammates can `skillet try` it and vote.");
-  for (const w of local.warnings) ctx.io.say(`  note: ${w.message}`);
+  ctx.io.say(`${M}${c.ok("✓")} ${title}`);
+  ctx.io.say(`${M}  ${c.url(pr.html_url)}`);
+  ctx.io.say(`${M}  ${c.dim("It merges itself once the check passes. After that, teammates can")} ${c.brand("skillet try")} ${c.dim("it and vote.")}`);
+  for (const w of local.warnings) ctx.io.say(`${M}${c.warn("!")} ${w.message}`);
   return { skill: id, pr: pr.html_url, branch, warnings: plan.warnings };
 }
 
@@ -542,8 +627,8 @@ export async function source(ctx: Ctx, query?: string, folder?: string): Promise
     await mkdir(dirname(p), { recursive: true });
     await writeFile(p, f.content);
   }
-  ctx.io.say(`${entry.id} template → ${target}`);
-  ctx.io.say(`Edit it, then: skillet contribute ${entry.id} ${relative(process.cwd(), target) || "."}`);
+  ctx.io.say(`${M}${c.ok("✓")} ${c.bold(entry.id)} ${c.dim("template →")} ${target}`);
+  ctx.io.say(`${M}  ${c.dim("Edit it, then:")} ${c.brand(`skillet contribute ${entry.id} ${relative(process.cwd(), target) || "."}`)}`);
   return { skill: entry.id, folder: target, files: files.map((f) => f.rel) };
 }
 
@@ -584,8 +669,9 @@ export async function contribute(ctx: Ctx, query?: string, folder?: string): Pro
   await gh.commitToNewBranch(state.repo, state.ref, branch, title, files, removed);
   const body = [`Changes to \`${entry.id}\` (${entry.stage}) from @${login}.`, "", review ? `Needs review from ${review}.` : "", "", "Opened with `skillet contribute`."].filter(Boolean).join("\n");
   const pr = await gh.createPull(state.repo, branch, state.ref, title, body);
-  ctx.io.say(`${title}: ${pr.html_url}`);
-  ctx.io.say(review ? `It needs review from ${review}.` : "It's your proposal, so it merges itself once the check passes.");
+  ctx.io.say(`${M}${c.ok("✓")} ${title}`);
+  ctx.io.say(`${M}  ${c.url(pr.html_url)}`);
+  ctx.io.say(`${M}  ${c.dim(review ? `It needs review from ${review}.` : "It's your proposal, so it merges itself once the check passes.")}`);
   return { skill: entry.id, pr: pr.html_url, branch, review };
 }
 
@@ -625,6 +711,7 @@ export async function promote(ctx: Ctx, query?: string, stageArg?: string): Prom
     .filter((l, i, a) => l || a[i - 1])
     .join("\n");
   const pr = await gh.createPull(state.repo, branch, state.ref, title, body);
-  ctx.io.say(`${title}: ${pr.html_url}`);
+  ctx.io.say(`${M}${c.ok("✓")} ${title}  ${stage(c, entry.stage)} ${c.dim("→")} ${stage(c, stageArg)}`);
+  ctx.io.say(`${M}  ${c.url(pr.html_url)}`);
   return { skill: entry.id, from: entry.stage, to: stageArg, pr: pr.html_url, branch };
 }

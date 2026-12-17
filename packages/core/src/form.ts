@@ -80,7 +80,7 @@ export function expandHome(p: string): string {
   return p;
 }
 
-/** Check and normalize one answer. Booleans become "true"/"false", choices their canonical spelling, paths lose `~`. */
+/** Check and normalize one answer. Booleans become "true"/"false", choices the matching option's spelling (or the text as typed), paths lose `~`. */
 export function normalizeAnswer(field: FormField, raw: string, opts: { expandHome?: boolean } = {}): { value: string } | { error: string } {
   const v = raw.trim();
   if (!v) return field.required ? { error: "can't be empty" } : { value: "" };
@@ -92,8 +92,9 @@ export function normalizeAnswer(field: FormField, raw: string, opts: { expandHom
       return { error: `must be yes or no, got "${v}"` };
     }
     case "choice": {
+      // The options are suggestions: a match takes the option's spelling, anything else is kept as typed.
       const hit = field.options!.find((o) => o.toLowerCase() === v.toLowerCase());
-      return hit ? { value: hit } : { error: `must be one of ${field.options!.join(", ")}, got "${v}"` };
+      return { value: hit ?? v };
     }
     case "path": {
       const p = opts.expandHome === false ? v : expandHome(v);

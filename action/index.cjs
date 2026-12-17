@@ -7563,7 +7563,7 @@ function normalizeAnswer(field, raw, opts = {}) {
     }
     case "choice": {
       const hit = field.options.find((o) => o.toLowerCase() === v.toLowerCase());
-      return hit ? { value: hit } : { error: `must be one of ${field.options.join(", ")}, got "${v}"` };
+      return { value: hit ?? v };
     }
     case "path": {
       const p = opts.expandHome === false ? v : expandHome(v);

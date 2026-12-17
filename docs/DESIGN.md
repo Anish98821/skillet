@@ -61,7 +61,7 @@ A project gets every `org/` skill plus its own `projects/<id>/` skills. If both 
 - On install, skillet asks the questions and renders the files into the install folder.
 - On update, it re-renders from the stored answers and only asks the **new** questions. A removed field's answer is dropped.
 - `skillet config <skill>` asks the questions again.
-- Field types: `string`, `path`, `choice`, `boolean`. `path` expands `~` and is checked when you enter it.
+- Field types: `string`, `path`, `choice`, `boolean`. `path` expands `~` and is checked when you enter it. A `choice`'s `options` are suggestions: in a terminal they're picked with the arrow keys, and the last entry, **Custom…**, takes any text.
 
 ## In a product repo
 

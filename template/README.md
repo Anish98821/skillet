@@ -39,7 +39,7 @@ To template a skill, put `{{key}}` placeholders in its files and list the questi
 { "fields": [ { "key": "notes_dir", "question": "Where should notes be saved?", "type": "path", "default": "~/notes" } ] }
 ```
 
-The types are `string`, `path`, `choice` (with `options`) and `boolean`. Add `"required": false` to make a question optional.
+The types are `string`, `path`, `choice` (with `options`, which are suggestions: people can still type their own) and `boolean`. Add `"required": false` to make a question optional.
 
 ## Admin
 

@@ -109,12 +109,12 @@ describe("forms", () => {
   });
   it("reports bad fields", () => {
     const { problems } = parseForm(JSON.stringify({ fields: [{ key: "Bad" }, { key: "a", question: "?", type: "choice" }, { key: "b", question: "?", type: "choice", options: ["x"], default: "y" }] }));
-    expect(problems).toHaveLength(3);
+    expect(problems).toHaveLength(2);
   });
   it("normalizes answers", () => {
     const [path, choice] = parseForm(demoForm).fields;
     expect(normalizeAnswer(choice, "1080P")).toEqual({ value: "1080p" });
-    expect("error" in normalizeAnswer(choice, "4k")).toBe(true);
+    expect(normalizeAnswer(choice, "4k")).toEqual({ value: "4k" });
     expect(normalizeAnswer(path, "~/x")).toMatchObject({ value: expect.stringMatching(/\/x$/) });
     expect("error" in normalizeAnswer(path, "relative/dir")).toBe(true);
     expect(normalizeAnswer({ key: "b", question: "?", type: "boolean", required: true }, "Yes")).toEqual({ value: "true" });
