@@ -23,7 +23,8 @@ export interface Waiting {
 
 export interface SyncPlan {
   install: PlannedInstall[];
-  remove: { name: string; id: string; reason: "gone" | "not-offered" }[];
+  /** gone: deleted from the repo. not-offered: dropped, opted out or no longer tried. elsewhere: now installed in another place (the user's global skills). */
+  remove: { name: string; id: string; reason: "gone" | "not-offered" | "elsewhere" }[];
   unchanged: CatalogEntry[];
   waiting: Waiting[];
   /** The lock's tried list without skills that no longer exist. */
@@ -42,15 +43,22 @@ export function wanted(entry: CatalogEntry, lock: Pick<Lock, "tried" | "optOut">
  * Work out what `sync` should do: install mandated and recommended skills (minus opt-outs) and tried
  * proposals, update ones whose folder or answers changed, and remove ones the repo no longer offers.
  */
-export function planSync(skills: CatalogEntry[], project: string, lock: Lock, values: ProjectValues): SyncPlan {
+export function planSync(
+  skills: CatalogEntry[],
+  project: string,
+  lock: Lock,
+  values: ProjectValues,
+  /** Which skills belong in this install. A project whose org skills live in the user's global install leaves them out. */
+  include: (e: CatalogEntry) => boolean = () => true,
+): SyncPlan {
   const offered = skillsForProject(skills, project);
   const byId = new Map(skills.map((s) => [s.id, s]));
   const desired = new Map<string, CatalogEntry>();
-  for (const e of offered) if (wanted(e, lock)) desired.set(e.name, e);
+  for (const e of offered) if (include(e) && wanted(e, lock)) desired.set(e.name, e);
   // A tried proposal can come from another project; it never displaces one offered here.
   for (const id of lock.tried) {
     const e = byId.get(id);
-    if (e?.stage !== "proposal" || desired.has(e.name)) continue;
+    if (e?.stage !== "proposal" || desired.has(e.name) || !include(e)) continue;
     if (!offered.some((o) => o.name === e.name && o.id !== e.id)) desired.set(e.name, e);
   }
 
@@ -83,7 +91,8 @@ export function planSync(skills: CatalogEntry[], project: string, lock: Lock, va
 
   for (const [name, have] of Object.entries(lock.skills).sort(([a], [b]) => a.localeCompare(b))) {
     if (desired.has(name)) continue;
-    plan.remove.push({ name, id: have.id, reason: byId.has(have.id) ? "not-offered" : "gone" });
+    const e = byId.get(have.id);
+    plan.remove.push({ name, id: have.id, reason: !e ? "gone" : include(e) ? "not-offered" : "elsewhere" });
   }
   return plan;
 }

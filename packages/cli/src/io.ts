@@ -28,6 +28,10 @@ export interface Io {
   /** Ask one form question until the answer is valid. */
   ask(field: FormField, q: Question, current?: string): Promise<string>;
   confirm(message: string): Promise<boolean>;
+  /** Pick one of a fixed list with the arrow keys; returns its index. Only call when interactive. */
+  choose(question: string, labels: string[], notes?: string[], start?: number): Promise<number>;
+  /** Free text, with a default taken on Enter. Only call when interactive. */
+  text(question: string, def?: string): Promise<string>;
   /** Tick items in a list. Only call when interactive. */
   checklist(head: string, items: CheckItem[]): Promise<boolean[]>;
   /** Wait for Enter. Only call when interactive. */
@@ -90,6 +94,18 @@ export function makeIo(opts: { json: boolean; noInput: boolean }): Io {
     async confirm(message) {
       const a = (await line().question(`${M}${out.brand("?")} ${out.bold(message)} ${out.dim("[y/N]")} ${out.brand("›")} `)).trim().toLowerCase();
       return a === "y" || a === "yes";
+    },
+    async choose(question, labels, notes = [], start = 0) {
+      rl?.close();
+      rl = null;
+      const head = `${M}${out.brand("?")} ${out.bold(question)}`;
+      const i = await pick(head, labels, notes, start);
+      console.log(`${head} ${out.brand("›")} ${labels[i]}`);
+      return i;
+    },
+    async text(question, def) {
+      const a = (await line().question(`${M}${out.brand("?")} ${out.bold(question)}${def ? out.dim(` [${def}]`) : ""} ${out.brand("›")} `)).trim();
+      return a || def || "";
     },
     async checklist(head, items) {
       rl?.close();

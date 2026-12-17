@@ -40,17 +40,25 @@ async function writeFolder(root: string, name: string, files: SkillFile[]): Prom
  * Refuses a folder skillet didn't install (the repo's own skill, say) unless `force`.
  */
 export async function installSkill(projectRoot: string, lock: Lock, name: string, files: SkillFile[], opts: { force?: boolean } = {}): Promise<string> {
-  const root = skillsRoot(projectRoot);
+  return installSkillIn(skillsRoot(projectRoot), lock, name, files, { ...opts, label: `.claude/skills/${name}` });
+}
+
+/** installSkill for any skills folder; `label` is how the folder is named in a conflict. */
+export async function installSkillIn(root: string, lock: Lock, name: string, files: SkillFile[], opts: { force?: boolean; label?: string } = {}): Promise<string> {
   if (existsSync(join(root, name)) && !lock.skills[name] && !opts.force) {
-    throw new InstallConflict(`.claude/skills/${name} already exists and wasn't installed by skillet`);
+    throw new InstallConflict(`${opts.label ?? join(root, name)} already exists and wasn't installed by skillet`);
   }
   return writeFolder(root, name, files);
 }
 
 /** Remove an installed skill. Only touches folders in the lock. */
 export async function uninstallSkill(projectRoot: string, lock: Lock, name: string): Promise<boolean> {
+  return uninstallSkillIn(skillsRoot(projectRoot), lock, name);
+}
+
+export async function uninstallSkillIn(root: string, lock: Lock, name: string): Promise<boolean> {
   if (!lock.skills[name]) return false;
-  await rm(join(skillsRoot(projectRoot), name), { recursive: true, force: true });
+  await rm(join(root, name), { recursive: true, force: true });
   delete lock.skills[name];
   return true;
 }

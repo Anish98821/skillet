@@ -10,7 +10,8 @@ declare const VERSION: string;
 const HELP = `skillet: the team's Claude skills, from one GitHub repo
 
 Set up
-  skillet init [project] [--repo owner/repo]   write .skillet and install this project's skills
+  skillet setup                                sign in and pick (or make) the team's skills repo
+  skillet init [project]                       use a project's skills in this repo; writes .skillet
   skillet sync                                 pull updates, ask any new questions
 
 Find and try
@@ -25,7 +26,11 @@ Share
   skillet propose <folder> [--org | --project <id>]
   skillet source <skill> [folder]              download a skill's template to edit
   skillet contribute <skill> [folder]          open a PR with your edits
-  skillet promote <skill> <stage>              admins: proposal, recommended, mandated
+
+For admins
+  skillet setup --new <owner/repo> [--public]  make the team's skills repo
+  skillet setup --repo <owner/repo>            check a skills repo and fix its settings
+  skillet promote <skill> <stage>              proposal, recommended, mandated
 
 Options
   --json          one JSON object on stdout; never prompts
@@ -34,7 +39,7 @@ Options
   --answers <f>   answers as JSON: {"<skill>": {"<key>": "<value>"}}
   --set k=v       an answer for the skill named (repeatable)
   --no-input      never prompt, even in a terminal
-  --repo, --ref, --project, --org, --all, --remove, --force
+  --repo, --ref, --project, --org, --all, --remove, --force, --new, --public
 
 Exit codes: 0 ok, 1 error, 2 usage, 3 needs answers, 4 needs --yes.
 Agents: read ~/.claude/skills/skillet/SKILL.md, and always pass --json.
@@ -67,6 +72,8 @@ function parse() {
         all: { type: "boolean" },
         remove: { type: "boolean" },
         force: { type: "boolean" },
+        new: { type: "string" },
+        public: { type: "boolean" },
         defaults: { type: "boolean" },
         answers: { type: "string" },
         set: { type: "string", multiple: true },
@@ -81,6 +88,8 @@ function parse() {
 
 async function run(ctx: cmd.Ctx, name: string, args: string[]): Promise<cmd.Result> {
   switch (name) {
+    case "setup":
+      return cmd.setup(ctx);
     case "init":
       return cmd.init(ctx, args[0]);
     case "sync":
@@ -157,6 +166,8 @@ async function main(): Promise<number> {
     defaults: !!v.defaults,
     answers: v.answers,
     set: v.set ?? [],
+    newRepo: v.new,
+    public: !!v.public,
   });
   try {
     const result = await run(ctx, name, args);

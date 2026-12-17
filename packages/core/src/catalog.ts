@@ -53,6 +53,8 @@ export function parseCatalog(text: string): Catalog | null {
 
 /** Skills the commons offers to one project: the org's plus the project's own. A project skill wins over an org skill with the same name. */
 export function skillsForProject<T extends Pick<CatalogEntry, "scope" | "name">>(entries: T[], project: string): T[] {
+  // "org" stands for a person's global install: the org skills alone.
+  if (project === "org") return entries.filter((e) => e.scope === "org");
   const own = entries.filter((e) => e.scope === project);
   const names = new Set(own.map((e) => e.name));
   return [...entries.filter((e) => e.scope === "org" && !names.has(e.name)), ...own];

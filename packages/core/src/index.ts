@@ -13,3 +13,5 @@ export * from "./install.js";
 export * from "./plan.js";
 export * from "./check.js";
 export * from "./local.js";
+export * from "./home.js";
+export * from "./setup.js";

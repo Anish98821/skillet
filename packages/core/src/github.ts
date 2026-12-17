@@ -40,6 +40,18 @@ export interface Discussion {
   viewerHasReacted: boolean;
 }
 
+/** A repo as GitHub's REST API describes it; `permissions` are the viewer's. */
+export interface RepoInfo {
+  full_name: string;
+  default_branch: string;
+  node_id: string;
+  private: boolean;
+  html_url: string;
+  has_discussions?: boolean;
+  owner: { login: string; type: string };
+  permissions?: { admin?: boolean; maintain?: boolean; push?: boolean; triage?: boolean; pull?: boolean };
+}
+
 /** A file for a new commit: new content, or an existing blob by sha (for moves). */
 export type NewFile = { path: string; content: Uint8Array } | { path: string; sha: string };
 
@@ -133,8 +145,56 @@ export class GitHub {
     return this.rest("GET", "/user");
   }
 
-  getRepo(r: RepoRef): Promise<{ default_branch: string; node_id: string; permissions?: { push?: boolean; maintain?: boolean; admin?: boolean } }> {
+  getRepo(r: RepoRef): Promise<RepoInfo> {
     return this.rest("GET", `/repos/${r.owner}/${r.repo}`);
+  }
+
+  // ---- setup ----
+
+  /** Repos this person can see, most recently pushed first. */
+  async listRepos(max = 100): Promise<RepoInfo[]> {
+    const out: RepoInfo[] = [];
+    for (let page = 1; out.length < max; page++) {
+      const batch = await this.rest<RepoInfo[]>("GET", `/user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member&page=${page}`);
+      out.push(...batch);
+      if (batch.length < 100) break;
+    }
+    return out.slice(0, max);
+  }
+
+  async listOrgs(): Promise<{ login: string }[]> {
+    return this.rest("GET", "/user/orgs?per_page=100");
+  }
+
+  /** A new repo with a first commit, so commits can go on top of its default branch. */
+  createRepo(owner: string | null, name: string, opts: { private: boolean; description?: string }): Promise<RepoInfo> {
+    const body = { name, private: opts.private, description: opts.description, auto_init: true, has_discussions: true };
+    return this.rest("POST", owner ? `/orgs/${owner}/repos` : "/user/repos", body);
+  }
+
+  updateRepo(r: RepoRef, patch: Record<string, unknown>): Promise<RepoInfo> {
+    return this.rest("PATCH", `/repos/${r.owner}/${r.repo}`, patch);
+  }
+
+  actionsPermissions(r: RepoRef): Promise<{ enabled: boolean }> {
+    return this.rest("GET", `/repos/${r.owner}/${r.repo}/actions/permissions`);
+  }
+
+  enableActions(r: RepoRef): Promise<void> {
+    return this.rest("PUT", `/repos/${r.owner}/${r.repo}/actions/permissions`, { enabled: true, allowed_actions: "all" });
+  }
+
+  workflowPermissions(r: RepoRef): Promise<{ default_workflow_permissions: "read" | "write"; can_approve_pull_request_reviews: boolean }> {
+    return this.rest("GET", `/repos/${r.owner}/${r.repo}/actions/permissions/workflow`);
+  }
+
+  setWorkflowPermissions(r: RepoRef, p: { default_workflow_permissions: "read" | "write"; can_approve_pull_request_reviews: boolean }): Promise<void> {
+    return this.rest("PUT", `/repos/${r.owner}/${r.repo}/actions/permissions/workflow`, p);
+  }
+
+  /** Start a workflow_dispatch run. */
+  dispatchWorkflow(r: RepoRef, workflow: string, ref: string, inputs: Record<string, string>): Promise<void> {
+    return this.rest("POST", `/repos/${r.owner}/${r.repo}/actions/workflows/${encodeURIComponent(workflow)}/dispatches`, { ref, inputs });
   }
 
   async getTree(r: RepoRef, ref: string): Promise<{ sha: string; entries: TreeEntry[] }> {
@@ -229,6 +289,20 @@ export class GitHub {
    * Returns the new commit sha.
    */
   async commitToNewBranch(r: RepoRef, base: string, branch: string, message: string, files: NewFile[], remove: string[] = []): Promise<string> {
+    const sha = await this.commitOn(r, base, message, files, remove);
+    await this.rest("POST", `/repos/${r.owner}/${r.repo}/git/refs`, { ref: `refs/heads/${branch}`, sha });
+    return sha;
+  }
+
+  /** One commit straight onto `branch`. Fails when branch protection refuses it. */
+  async commitToBranch(r: RepoRef, branch: string, message: string, files: NewFile[], remove: string[] = []): Promise<string> {
+    const sha = await this.commitOn(r, branch, message, files, remove);
+    await this.rest("PATCH", `/repos/${r.owner}/${r.repo}/git/refs/heads/${encodeURIComponent(branch)}`, { sha });
+    return sha;
+  }
+
+  /** Make a commit whose parent is `base`'s tip, without moving any ref. */
+  private async commitOn(r: RepoRef, base: string, message: string, files: NewFile[], remove: string[]): Promise<string> {
     const p = `/repos/${r.owner}/${r.repo}`;
     const ref = await this.rest<{ object: { sha: string } }>("GET", `${p}/git/ref/heads/${encodeURIComponent(base)}`);
     const parent = ref.object.sha;
@@ -248,7 +322,6 @@ export class GitHub {
     for (const path of remove) tree.push({ path, mode: "100644", type: "blob", sha: null });
     const newTree = await this.rest<{ sha: string }>("POST", `${p}/git/trees`, { base_tree: parentCommit.tree.sha, tree });
     const commit = await this.rest<{ sha: string }>("POST", `${p}/git/commits`, { message, tree: newTree.sha, parents: [parent] });
-    await this.rest("POST", `${p}/git/refs`, { ref: `refs/heads/${branch}`, sha: commit.sha });
     return commit.sha;
   }
 

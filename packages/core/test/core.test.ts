@@ -39,6 +39,18 @@ import {
   gitignoreBlock,
   valuesHash,
   withAuthor,
+  addAdmin,
+  blocking,
+  fillTemplate,
+  inspectRepo,
+  installSkillIn,
+  readGlobalConfig,
+  readLockIn,
+  roleLabel,
+  sameRepo,
+  writeGlobalConfig,
+  writeLockIn,
+  type RepoFacts,
   type BaseSkill,
   type CatalogEntry,
   type RepoFile,
@@ -263,6 +275,22 @@ describe("planSync", () => {
     expect(plan.remove).toEqual([]);
   });
 
+  it("gives the global install the org skills only", () => {
+    expect(skillsForProject(skills, "org").map((e) => e.id)).toEqual(["org/demo-video", "org/tidy", "org/idea"]);
+    const plan = planSync(skills, "org", emptyLock("a/b", "org"), {});
+    expect(plan.install.map((i) => i.entry.id)).toEqual(["org/tidy"]);
+  });
+
+  it("leaves org skills to the global install, and says where an old local copy went", () => {
+    const lock = emptyLock("a/b", "api");
+    lock.skills["tidy"] = { id: "org/tidy", stage: "recommended", sha: "sha-org/tidy", valuesHash: valuesHash([], {}), installedAt: "" };
+    lock.tried = ["org/idea"];
+    const plan = planSync(skills, "api", lock, {}, (e) => e.scope !== "org");
+    expect(plan.install.map((i) => i.entry.id)).toEqual(["api/notes"]);
+    expect(plan.waiting).toEqual([]);
+    expect(plan.remove).toEqual([{ name: "tidy", id: "org/tidy", reason: "elsewhere" }]);
+  });
+
   it("turns fields into questions with previous answers", () => {
     const q = toQuestions({ id: "org/demo-video" }, form, { save_dir: "C:/old" });
     expect(q[0]).toMatchObject({ skill: "org/demo-video", key: "save_dir", default: "~/Videos", previous: "C:/old" });
@@ -368,6 +396,9 @@ describe("on disk", () => {
     await writeFile(join(dir, ".skillet"), '{"repo":"a/b","project":"api"}');
     await mkdir(join(dir, "src", "deep"), { recursive: true });
     expect(await findProject(join(dir, "src", "deep"))).toMatchObject({ project: "api", root: dir });
+    // A .skillet folder (like ~/.skillet) isn't a project file.
+    await mkdir(join(dir, "src", ".skillet"));
+    expect(await findProject(join(dir, "src", "deep"))).toMatchObject({ root: dir });
   });
 
   it("installs, refuses foreign folders, uninstalls, and keeps them out of git", async () => {
@@ -400,11 +431,106 @@ describe("on disk", () => {
     await expect(readLocalSkill(sk, cfg, "org")).rejects.toThrow(/isn't used/);
   });
 
+  it("keeps setup's repo in ~/.skillet/config.json", async () => {
+    expect(await readGlobalConfig()).toBeNull();
+    await writeGlobalConfig({ repo: "https://github.com/Acme/Skills.git" });
+    expect(await readGlobalConfig()).toEqual({ repo: "Acme/Skills" });
+    expect(sameRepo("acme/skills", "Acme/Skills")).toBe(true);
+    expect(sameRepo("acme/skills", null)).toBe(false);
+  });
+
+  it("installs into any skills folder, with a lock beside it", async () => {
+    const global = join(dir, "claude", "skills");
+    const lock = await readLockIn(global, "a/b", "org");
+    await installSkillIn(global, lock, "x", [{ rel: "SKILL.md", content: enc.encode(md("x")) }]);
+    lock.skills["x"] = { id: "org/x", stage: "mandated", sha: "s", valuesHash: "h", installedAt: "" };
+    await writeLockIn(global, lock);
+    expect((await readLockIn(global, "a/b", "org")).skills.x.id).toBe("org/x");
+    await mkdir(join(global, "mine"));
+    await expect(installSkillIn(global, lock, "mine", [], { label: "~/.claude/skills/mine" })).rejects.toThrow("~/.claude/skills/mine already exists");
+  });
+
   it("installs its own skill once per version and leaves a user's own alone", async () => {
     expect(await ensureSelfSkill(md("skillet"), "1.0.0")).toBeTruthy();
     expect(await ensureSelfSkill(md("skillet"), "1.0.0")).toBeNull();
     expect(await ensureSelfSkill(md("skillet"), "1.0.1")).toBeTruthy();
     await rm(join(dir, "claude", "skills", "skillet", ".skillet-self.json"));
     expect(await ensureSelfSkill(md("skillet"), "2.0.0")).toBeNull();
+  });
+});
+
+describe("setup", () => {
+  const good: RepoFacts = {
+    configText: JSON.stringify({ name: "Acme", admins: ["Boss"] }),
+    hasDiscussions: true,
+    categoryExists: true,
+    actionsEnabled: true,
+    canApprovePulls: true,
+    workflowPresent: true,
+    catalogPresent: true,
+  };
+  const admin = { permissions: { admin: true, push: true } };
+  const member = { permissions: { push: true } };
+  const reader = { permissions: { pull: true } };
+  const ids = (r: { findings: { id: string }[] }) => r.findings.map((f) => f.id);
+
+  it("finds nothing wrong with a repo that's set up", () => {
+    const r = inspectRepo(good, admin, "boss");
+    expect(r.findings).toEqual([]);
+    expect(r.role).toEqual({ login: "boss", github: "admin", skilletAdmin: true });
+    expect(roleLabel(r.role)).toBe("admin");
+  });
+
+  it("tells skillet admins, GitHub admins, members and readers apart", () => {
+    expect(roleLabel(inspectRepo(good, member, "boss").role)).toBe("admin");
+    expect(roleLabel(inspectRepo(good, member, "dev").role)).toBe("member");
+    expect(roleLabel(inspectRepo(good, reader, "dev").role)).toBe("read only");
+    const ghAdmin = inspectRepo(good, admin, "owner");
+    expect(ghAdmin.role.skilletAdmin).toBe(false);
+    expect(ghAdmin.findings).toMatchObject([{ id: "not_listed", optional: true, canFix: true }]);
+    expect(blocking(ghAdmin)).toEqual([]);
+  });
+
+  it("lets only GitHub admins fix settings, and says what others can't see", () => {
+    const broken = { ...good, hasDiscussions: false, actionsEnabled: false, canApprovePulls: false };
+    expect(inspectRepo(broken, admin, "boss").findings.map((f) => [f.id, f.canFix])).toEqual([
+      ["discussions_off", true],
+      ["actions_off", true],
+      ["pulls_blocked", true],
+    ]);
+    const asMember = inspectRepo({ ...broken, actionsEnabled: null, canApprovePulls: null }, member, "boss");
+    expect(asMember.findings.map((f) => [f.id, f.canFix])).toEqual([
+      ["discussions_off", false],
+      ["unreadable_settings", false],
+    ]);
+  });
+
+  it("offers to turn a plain repo into a skills repo, or to add a first admin", () => {
+    expect(ids(inspectRepo({ ...good, configText: null, workflowPresent: false, catalogPresent: false }, admin, "boss"))).toEqual(["not_skillet_repo"]);
+    const empty = inspectRepo({ ...good, configText: '{"name":"Acme","admins":[]}' }, admin, "boss");
+    expect(empty.findings[0]).toMatchObject({ id: "no_admins", canFix: true });
+    expect(inspectRepo({ ...good, configText: '{"name":"Acme","admins":[]}' }, member, "boss").findings[0]).toMatchObject({ id: "no_admins", canFix: false });
+  });
+
+  it("asks for an index run when the workflow hasn't made a catalog", () => {
+    expect(inspectRepo({ ...good, catalogPresent: false }, member, "dev").findings).toMatchObject([{ id: "no_catalog", kind: "dispatch", canFix: true }]);
+    expect(inspectRepo({ ...good, workflowPresent: false, catalogPresent: false }, member, "boss").findings).toMatchObject([{ id: "no_workflow", canFix: true }]);
+    expect(inspectRepo({ ...good, workflowPresent: false }, member, "dev").findings).toMatchObject([{ id: "no_workflow", canFix: false }]);
+  });
+
+  it("fills the template for a new repo and adds admins without losing settings", () => {
+    const out = fillTemplate(
+      {
+        "skillet.json": '{ "name": "Acme skills", "admins": ["your-github-login"], "guard": true }',
+        ".github/CODEOWNERS": "/skillet.json @your-org/skill-admins\n",
+        "README.md": "skillet init x --repo OWNER/REPO",
+      },
+      { repo: "beta/skills", admin: "Ann", name: "beta skills" },
+    );
+    expect(JSON.parse(out["skillet.json"])).toEqual({ name: "beta skills", admins: ["Ann"], guard: true });
+    expect(out[".github/CODEOWNERS"]).toBe("/skillet.json @Ann\n");
+    expect(out["README.md"]).toBe("skillet init x --repo beta/skills");
+    expect(JSON.parse(addAdmin('{"name":"A","admins":["boss"],"votes":{"ready":3}}', "ann"))).toEqual({ name: "A", admins: ["boss", "ann"], votes: { ready: 3 } });
+    expect(JSON.parse(addAdmin('{"name":"A","admins":["Ann"]}', "ann")).admins).toEqual(["Ann"]);
   });
 });

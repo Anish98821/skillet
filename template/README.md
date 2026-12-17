@@ -17,11 +17,12 @@ In a product repo:
 
 ```bash
 npm i -g skilletcli
-skillet init <project> --repo OWNER/REPO   # writes .skillet: commit it
-skillet sync                               # later, for updates
+skillet setup --repo OWNER/REPO   # once per machine: org skills for you, everywhere
+skillet init <project>            # in a product repo: writes .skillet, commit it
+skillet sync                      # later, for updates
 ```
 
-Skills install into `.claude/skills/` and stay out of git. If a skill asks questions (where to save files, say), you answer once per project. Your answers stay on your machine.
+Org skills install into `~/.claude/skills/`; a project's own skills install into its `.claude/skills/` and stay out of git. If a skill asks questions (where to save files, say), you answer once per project. Your answers stay on your machine.
 
 ## Share
 

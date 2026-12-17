@@ -7824,6 +7824,44 @@ var GitHub = class {
   getRepo(r) {
     return this.rest("GET", `/repos/${r.owner}/${r.repo}`);
   }
+  // ---- setup ----
+  /** Repos this person can see, most recently pushed first. */
+  async listRepos(max = 100) {
+    const out = [];
+    for (let page = 1; out.length < max; page++) {
+      const batch = await this.rest("GET", `/user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member&page=${page}`);
+      out.push(...batch);
+      if (batch.length < 100) break;
+    }
+    return out.slice(0, max);
+  }
+  async listOrgs() {
+    return this.rest("GET", "/user/orgs?per_page=100");
+  }
+  /** A new repo with a first commit, so commits can go on top of its default branch. */
+  createRepo(owner, name, opts) {
+    const body = { name, private: opts.private, description: opts.description, auto_init: true, has_discussions: true };
+    return this.rest("POST", owner ? `/orgs/${owner}/repos` : "/user/repos", body);
+  }
+  updateRepo(r, patch) {
+    return this.rest("PATCH", `/repos/${r.owner}/${r.repo}`, patch);
+  }
+  actionsPermissions(r) {
+    return this.rest("GET", `/repos/${r.owner}/${r.repo}/actions/permissions`);
+  }
+  enableActions(r) {
+    return this.rest("PUT", `/repos/${r.owner}/${r.repo}/actions/permissions`, { enabled: true, allowed_actions: "all" });
+  }
+  workflowPermissions(r) {
+    return this.rest("GET", `/repos/${r.owner}/${r.repo}/actions/permissions/workflow`);
+  }
+  setWorkflowPermissions(r, p) {
+    return this.rest("PUT", `/repos/${r.owner}/${r.repo}/actions/permissions/workflow`, p);
+  }
+  /** Start a workflow_dispatch run. */
+  dispatchWorkflow(r, workflow, ref, inputs) {
+    return this.rest("POST", `/repos/${r.owner}/${r.repo}/actions/workflows/${encodeURIComponent(workflow)}/dispatches`, { ref, inputs });
+  }
   async getTree(r, ref) {
     const t = await this.rest(
       "GET",
@@ -7903,6 +7941,18 @@ var GitHub = class {
    * Returns the new commit sha.
    */
   async commitToNewBranch(r, base, branch, message, files, remove = []) {
+    const sha = await this.commitOn(r, base, message, files, remove);
+    await this.rest("POST", `/repos/${r.owner}/${r.repo}/git/refs`, { ref: `refs/heads/${branch}`, sha });
+    return sha;
+  }
+  /** One commit straight onto `branch`. Fails when branch protection refuses it. */
+  async commitToBranch(r, branch, message, files, remove = []) {
+    const sha = await this.commitOn(r, branch, message, files, remove);
+    await this.rest("PATCH", `/repos/${r.owner}/${r.repo}/git/refs/heads/${encodeURIComponent(branch)}`, { sha });
+    return sha;
+  }
+  /** Make a commit whose parent is `base`'s tip, without moving any ref. */
+  async commitOn(r, base, message, files, remove) {
     const p = `/repos/${r.owner}/${r.repo}`;
     const ref = await this.rest("GET", `${p}/git/ref/heads/${encodeURIComponent(base)}`);
     const parent = ref.object.sha;
@@ -7922,7 +7972,6 @@ var GitHub = class {
     for (const path of remove) tree.push({ path, mode: "100644", type: "blob", sha: null });
     const newTree = await this.rest("POST", `${p}/git/trees`, { base_tree: parentCommit.tree.sha, tree });
     const commit = await this.rest("POST", `${p}/git/commits`, { message, tree: newTree.sha, parents: [parent] });
-    await this.rest("POST", `${p}/git/refs`, { ref: `refs/heads/${branch}`, sha: commit.sha });
     return commit.sha;
   }
   createPull(r, head, base, title, body) {

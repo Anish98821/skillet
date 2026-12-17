@@ -88,30 +88,56 @@ The types are `string`, `path`, `choice` and `boolean`. Add `"required": false` 
 
 ### Set one up
 
-1. Create a repo from `template/`. Put your GitHub login in `admins` in `skillet.json`, and your team in `.github/CODEOWNERS`.
-2. **Settings → General → Features → Discussions**: on. Votes go in "Show and tell" unless you set `votes.category`.
-3. **Settings → Actions → General**: "Read and write permissions", and "Allow GitHub Actions to create and approve pull requests".
-4. Push. The first run opens discussions and writes `catalog.json`.
+```bash
+npm i -g skilletcli
+skillet setup          # pick "Make a new one"
+```
 
-## In a product repo
+`skillet setup --new acme/skills` does the same without the menu. It makes the repo (**private** unless you pass `--public`), copies in `template/` with you as the admin, turns on Discussions, and lets Actions open pull requests. The push starts the first run, which opens discussions and writes `catalog.json`.
+
+`skillet setup --repo acme/skills` checks an existing skills repo and fixes what you're allowed to fix. For a repo with no `skillet.json`, it adds the starter files.
+
+Doing it by hand: copy `template/`, put your login in `admins` in `skillet.json` and your team in `.github/CODEOWNERS`, turn on **Settings → General → Features → Discussions** (votes go in "Show and tell" unless you set `votes.category`), and tick **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests**.
+
+### Who's an admin
+
+Two kinds of admin, and `setup` shows which you are for the repo you pick:
+
+| | Decides | Set by |
+| --- | --- | --- |
+| Skillet admin | Who can promote, and whose changes the check and guard accept | `admins` in `skillet.json` |
+| GitHub admin | Who can change the repo's settings (Discussions, Actions) | The repo's GitHub access |
+
+A GitHub admin who isn't in `skillet.json` gets an offer to open a pull request adding them; a listed admin approves it. When the list is empty, the guard is off, so a GitHub admin can add the first one directly.
+
+## Everyone: setup, then init
 
 ```bash
 npm i -g skilletcli
-skillet init payments --repo acme/skills   # writes .skillet: commit it
+skillet setup                # sign in to GitHub, pick the team's skills repo
 ```
 
-`.skillet` is all a teammate needs. Their `skillet init` reads it.
+`setup` uses your `gh` login (or `GITHUB_TOKEN`). It lists your repos that have a `skillet.json`, with your role in each, and saves your pick to `~/.skillet/config.json`. The org skills install once, for you, in `~/.claude/skills/`, so Claude has them in every folder.
+
+Then, in a product repo:
+
+```bash
+skillet init payments        # writes .skillet: commit it
+```
+
+That project's own skills install into the repo. `.skillet` is all a teammate needs: their `skillet init` reads it.
 
 ```json
 { "repo": "acme/skills", "project": "payments" }
 ```
 
-Skills install into `.claude/skills/<name>/`. Skillet keeps them out of git with its own block in `.claude/skills/.gitignore`, so skills the repo commits itself are left alone. A lockfile there records what's installed, what you're trying, and what you've opted out of. Your answers live in `~/.skillet/values/<owner>/<repo>/<project>.json`.
+A project skill installs into `.claude/skills/<name>/`. If the project's `.skillet` names a different repo from your setup's, that repo's org skills install there too. Skillet keeps them out of git with its own block in `.claude/skills/.gitignore`, so skills the repo commits itself are left alone. A lockfile there records what's installed, what you're trying, and what you've opted out of. Your answers live in `~/.skillet/values/<owner>/<repo>/<project>.json`.
 
 ## CLI
 
 ```
-skillet init [project] [--repo owner/repo]   set up this repo and install its skills
+skillet setup                                sign in and pick (or make) the team's skills repo
+skillet init [project]                       use a project's skills in this repo
 skillet sync                                 pull updates; ask any new questions
 skillet list [--all]                         ✓ installed, × opted out, △ votes
 skillet show <skill>
@@ -123,6 +149,8 @@ skillet propose <folder> [--org | --project <id>]
 skillet source <skill> [folder]              get a skill's template to edit
 skillet contribute <skill> [folder]          open a PR with your edits
 skillet promote <skill> <stage>              admins
+skillet setup --new <owner/repo> [--public]  admins: make the skills repo
+skillet setup --repo <owner/repo>            check a skills repo, fix its settings
 ```
 
 In a terminal, skillet asks template questions and confirms before it opens PRs or votes. Anywhere else, and always with `--json`, it never prompts:

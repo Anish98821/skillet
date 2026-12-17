@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { parseRepo, repoString } from "./github.js";
@@ -51,7 +51,8 @@ export async function findProject(from = process.cwd()): Promise<Project | null>
   let dir = resolve(from);
   for (;;) {
     const p = join(dir, PROJECT_FILE);
-    if (existsSync(p)) return { ...parseProjectFile(await readFile(p, "utf8"), p), root: dir };
+    // Only a file counts: ~/.skillet is skillet's own folder of answers and settings.
+    if (existsSync(p) && statSync(p).isFile()) return { ...parseProjectFile(await readFile(p, "utf8"), p), root: dir };
     const up = dirname(dir);
     if (up === dir) return null;
     dir = up;
@@ -95,8 +96,13 @@ export function emptyLock(repo: string, project: string): Lock {
 }
 
 export async function readLock(projectRoot: string, repo: string, project: string): Promise<Lock> {
+  return readLockIn(skillsRoot(projectRoot), repo, project);
+}
+
+/** Read the lock in a skills folder: a project's .claude/skills, or the user's ~/.claude/skills. */
+export async function readLockIn(dir: string, repo: string, project: string): Promise<Lock> {
   try {
-    const raw = JSON.parse(await readFile(join(skillsRoot(projectRoot), LOCK_FILE), "utf8")) as Lock;
+    const raw = JSON.parse(await readFile(join(dir, LOCK_FILE), "utf8")) as Lock;
     if (raw.version !== 1) return emptyLock(repo, project);
     // A different repo or project means none of the old entries apply, but keep them so sync can remove them.
     return { ...emptyLock(repo, project), ...raw, repo, project, tried: raw.repo === repo && raw.project === project ? raw.tried ?? [] : [], optOut: raw.repo === repo && raw.project === project ? raw.optOut ?? [] : [] };
@@ -107,7 +113,10 @@ export async function readLock(projectRoot: string, repo: string, project: strin
 }
 
 export async function writeLock(projectRoot: string, lock: Lock): Promise<void> {
-  const dir = skillsRoot(projectRoot);
+  return writeLockIn(skillsRoot(projectRoot), lock);
+}
+
+export async function writeLockIn(dir: string, lock: Lock): Promise<void> {
   await mkdir(dir, { recursive: true });
   const sorted: Lock = {
     ...lock,

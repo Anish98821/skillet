@@ -110,7 +110,7 @@ Most of the time, an agent runs skillet for the user, not the user at a terminal
 
 **The `skillet` skill** teaches agents all of this:
 - It ships inside the CLI package, so it always matches the installed version. It isn't stored in the org repo.
-- It's installed at user level (`~/.claude/skills/skillet/`) the first time skillet runs, before `init`, so an agent can already use it to set up a project. `sync` updates it. This is the one skill that isn't project-local, because it's the same for every project.
+- It's installed at user level (`~/.claude/skills/skillet/`) the first time skillet runs, before `init`, so an agent can already use it to set up a project. `sync` updates it. Like the org skills since `setup` (below), it lives at user level because it's the same for every project.
 - What it tells the agent:
   - **Ask the user every template question.** Show the question and default text exactly, and batch questions per skill. Never make up an answer or quietly accept a default. Use a default only if the user says to.
   - Don't vote, propose, contribute or promote without the user saying so, and say what will happen before passing `--yes`.
@@ -145,7 +145,7 @@ Most of the time, an agent runs skillet for the user, not the user at a terminal
 
 ## Changed while building (2026-12-15)
 
-- **`.skillet` holds the repo as well as the project.** A new joiner needs no setup beyond `skillet init`, and one person can work with several orgs. There's no user config file any more.
+- **`.skillet` holds the repo as well as the project.** A new joiner needs no setup beyond `skillet init`, and one person can work with several orgs. (Since 2026-12-17 there is a user config file again, written by `setup`; `.skillet` still wins inside a project.)
 - **The gitignore block lives in `.claude/skills/.gitignore`**, not the root `.gitignore`, so the repo's own committed skills are untouched.
 - **Discussions are opened by `index` after merge**, not by `propose`, so closed PRs don't leave threads behind. The author is known from `metadata.author`, which `propose` stamps into SKILL.md.
 - **The default vote category is "Show and tell"**, which every repo has. GitHub's API can't create categories, so a custom "Skills" category would be a manual step.
@@ -154,3 +154,13 @@ Most of the time, an agent runs skillet for the user, not the user at a terminal
 - **The Claude Code plugin marketplace file is gone.** Plugins can't fill in per-person templates, so installs go through the CLI only.
 - **The VS Code extension** is parked at `legacy/vscode-v1/` until it's rebuilt on the CLI.
 - **Exit code 4** is `confirm_required`, and exit 2 is `usage`.
+
+## Changed while building (2026-12-17): `skillet setup`
+
+- **One first command for everyone.** `skillet setup` signs in (through `gh` or `GITHUB_TOKEN`), then offers two choices: use an existing skills repo, or make a new one. It saves the choice to `~/.skillet/config.json`. `init` no longer needs `--repo` once setup has run.
+- **Org skills install globally.** Setup installs the org skills into `~/.claude/skills/`, with their own lock there and their answers in `~/.skillet/values/<owner>/<repo>/org.json`. A project whose `.skillet` names the same repo installs only its own `projects/<id>/` skills. A project on a different repo still installs that repo's org skills locally, and `sync` warns that the two differ.
+- **Moving an existing project over is automatic.** The first `sync` after setup moves the project's tried and opted-out org skills, and its answers for them, to the global install. It then removes the local copies, reported as "moved to ~/.claude/skills".
+- **Two kinds of admin.** A *skillet admin* is listed in `skillet.json` and can promote; the check and the guard go by this list. A *GitHub admin* can change repo settings. Setup reads both, shows the person's role in the repo picker, and only offers fixes they're allowed to make. Settings go through the API. File changes are committed straight to the default branch, or opened as a pull request when that's refused. Adding yourself next to existing admins is always a pull request. An empty admin list already turns the guard off, so a GitHub admin can add the first admin directly; the guard needed no change.
+- **What setup checks:** `skillet.json` exists and parses, admins are listed, Discussions are on and the vote category exists, Actions are on and allowed to open pull requests, the skillet workflow exists, and `catalog.json` has been written (if not, setup starts an index run). It doesn't check "Read and write permissions" for the workflow token: the template's workflow asks for the permissions it needs.
+- **Login is `gh` or a token for now.** GitHub's device login (show a code, enter it at github.com/login/device) would need a registered OAuth App for its client id. Until one is registered, setup without a token stops with `needs_login` and says to run `gh auth login`.
+- **Open:** when an org skill (global) and a project skill (local) share a name, it isn't tested which one Claude Code uses. Skillet installs both.
