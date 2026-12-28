@@ -1,6 +1,6 @@
 # Skills
 
-The team's Claude skills. They're installed with [skillet](https://github.com/Anish98821/skillet).
+The team's agent skills. They're installed with [skillet](https://github.com/Anish98821/skillet).
 
 ```
 org/<stage>/<skill>/                 skills for every project

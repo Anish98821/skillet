@@ -819,7 +819,7 @@ async function setUpNew(ctx: Ctx, repo: string, login: string, isPrivate: boolea
     admin: login,
   });
   const info = await spin(`making ${repoString(r)}`, !ctx.opts.json, async () => {
-    const made = await gh.createRepo(mine ? null : r.owner, r.repo, { private: isPrivate, description: "The team's Claude skills, managed with skillet" });
+    const made = await gh.createRepo(mine ? null : r.owner, r.repo, { private: isPrivate, description: "The team's agent skills, managed with skillet" });
     const files = fillTemplate(TEMPLATE, { repo: made.full_name, admin: login, name: `${r.owner} skills` });
     const enc = new TextEncoder();
     await settle(() => gh.commitToBranch(r, made.default_branch, "Set up skillet", Object.entries(files).map(([path, t]) => ({ path, content: enc.encode(t) })))).catch((e) => {

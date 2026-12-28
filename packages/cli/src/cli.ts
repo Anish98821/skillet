@@ -7,7 +7,7 @@ import { banner, err as e2, M, out } from "./ui.js";
 
 declare const VERSION: string;
 
-const HELP = `skillet: the team's Claude skills, from one GitHub repo
+const HELP = `skillet: shared agent skills, shaped by your team
 
 Set up
   skillet setup                                sign in and pick (or make) the team's skills repo

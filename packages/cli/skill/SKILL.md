@@ -1,11 +1,11 @@
 ---
 name: skillet
-description: Set up, find, try, vote on, propose and update the team's shared Claude skills with the skillet CLI. Use when a repo has a .skillet file, when the user asks for a skill that does something, wants to share or improve a skill, try or drop a teammate's skill, vote, promote one, or change their answers for a skill.
+description: Set up, find, try, vote on, propose and update the team's shared agent skills with the skillet CLI. Use when a repo has a .skillet file, when the user asks for a skill that does something, wants to share or improve a skill, try or drop a teammate's skill, vote, promote one, or change their answers for a skill.
 ---
 
 # Skillet
 
-The team keeps its Claude skills in one GitHub repo. Each skill sits in a stage:
+The team keeps its agent skills in one GitHub repo. Each skill sits in a stage:
 
 - `mandated`: installed for everyone in the project
 - `recommended`: installed by default; a person can opt out

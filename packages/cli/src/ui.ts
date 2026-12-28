@@ -38,7 +38,7 @@ const ART = [
 ];
 
 export function banner(p: Paint = out): string {
-  return ["", ...ART.map((l) => M + p.brand(l)), M + p.dim("the team's Claude skills, from one repo"), ""].join("\n");
+  return ["", ...ART.map((l) => M + p.brand(l)), M + p.dim("shared agent skills, shaped by your team"), ""].join("\n");
 }
 
 export const stageMark: Record<string, string> = { proposal: "○", recommended: "●", mandated: "■" };
