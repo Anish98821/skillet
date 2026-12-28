@@ -1,13 +1,24 @@
 {
   "name": "skilletcli",
   "version": "0.2.0",
-  "description": "The team's Claude skills from one GitHub repo: propose, try, vote, promote, with per-person templates",
+  "description": "The team's agent skills from one GitHub repo: propose, try, vote, promote, with per-person templates",
   "license": "MIT",
+  "homepage": "https://anish98821.github.io/skillet/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Anish98821/skillet.git",
+    "directory": "packages/cli"
+  },
+  "bugs": "https://github.com/Anish98821/skillet/issues",
   "type": "module",
-  "bin": { "skillet": "dist/skillet.cjs" },
+  "bin": {
+    "skillet": "dist/skillet.cjs"
+  },
   "files": ["dist", "skill"],
-  "engines": { "node": ">=20" },
-  "keywords": ["claude", "claude-code", "skills", "agent-skills"],
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": ["claude", "claude-code", "codex", "cursor", "skills", "agent-skills"],
   "scripts": {
     "build": "node build.mjs"
   },
