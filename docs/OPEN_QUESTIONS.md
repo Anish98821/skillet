@@ -14,7 +14,7 @@ Decisions I made to keep going, and things only you can decide. The v2 design (2
 
 ## New with v2 (2026-12-15)
 
-10. **Publishing to npm.** `@anish98821/skillet` builds, but it isn't published. That needs your npm account, and the repo going public first if the action is to be used by other orgs.
+10. **Publishing to npm.** Done on 2026-12-28: `@anish98821/skillet` 0.2.0. npm rejected `skilletcli` as too similar to `skillet-cli`.
 11. **Interactive prompts** (a person at a terminal) weren't exercised in the end-to-end test, because the test ran without a TTY. Every agent path (`--json`, exit 3/4, `--set`, `--answers`, `--defaults`) was. Try `skillet init` in a real terminal once.
 12. **Guard granularity.** It reverts whole commits. A squash merge mixing a proposal edit with a mandated edit gets fully reverted. Is that fine, or should it restore only the protected paths?
 13. **Moving a skill between org and a project** isn't supported (promote only changes the stage). It can be done by hand: propose it in the new scope, then remove the old one.
