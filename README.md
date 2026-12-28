@@ -8,7 +8,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT license" />
   <img src="https://img.shields.io/badge/GitHub_Action-v1-2088FF?style=flat-square&logo=githubactions&logoColor=white" alt="GitHub Action v1" />
-  <img src="https://img.shields.io/badge/Claude-skills-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude skills" />
+  <img src="https://img.shields.io/badge/agents-70%2B-D97757?style=flat-square" alt="Works with 70+ agents" />
   <img src="https://img.shields.io/badge/server-none-3DDC97?style=flat-square" alt="No server" />
 </p>
 
@@ -24,21 +24,21 @@
 
 - **Bottom-up.** Anyone can propose a skill. Teammates try it, vote, and the good ones get promoted.
 - **Personal by default.** Skills are templates, so each person answers their own questions.
-- **Built for agents.** JSON output, stable exit codes, and a bundled skill that teaches Claude the CLI.
+- **Built for agents.** JSON output, stable exit codes, and a bundled skill that teaches your agent the CLI.
 - **No server.** GitHub handles access, history, review and votes.
 
 ## How it works
 
-How each person works with Claude is personal. A team's skills shouldn't be pushed on everyone top-down, and good personal skills shouldn't stay hidden either. So a skill moves through four steps:
+How each person works with their agent is personal. A team's skills shouldn't be pushed on everyone top-down, and good personal skills shouldn't stay hidden either. So a skill moves through four steps:
 
 1. **Propose.** `skillet propose ./my-skill` opens a PR into `proposal/`. It merges itself once the check passes.
-2. **Try.** A teammate runs `skillet try org/my-skill`. It installs into their project for them only.
+2. **Try.** A teammate runs `skillet try org/my-skill`. It installs for them only.
 3. **Vote.** Each skill gets a GitHub Discussion, and a 👍 on it is a vote.
 4. **Promote.** Proposals with enough votes show up in a "Ready to promote" issue. An admin runs `skillet promote org/my-skill recommended` (or `mandated`).
 
 Skills can be **templates**. A skill that saves files can ask each person where. Answers are kept per person and per project, on their own machine.
 
-Skillet is built for **agents**. The CLI never waits on a prompt when it isn't in a terminal. It answers in JSON with stable exit codes, and it ships a `skillet` skill that teaches Claude to drive it, including passing template questions on to the user.
+Skillet is built for **agents**. The CLI never waits on a prompt when it isn't in a terminal. It answers in JSON with stable exit codes, and it ships a `skillet` skill that teaches your agent to drive it, including passing template questions on to the user.
 
 ## An org skills repo
 
@@ -57,7 +57,7 @@ Stages:
 | `recommended` | Everyone in scope, unless they `skillet opt-out` | An admin: `skillet promote` |
 | `mandated` | Everyone in scope | An admin: `skillet promote` |
 
-A skill folder is a normal Claude skill. It can also have a `form.json` holding the questions that fill its `{{placeholders}}`:
+A skill folder is a normal [agent skill](https://agentskills.io). It can also have a `form.json` holding the questions that fill its `{{placeholders}}`:
 
 ```json
 {
