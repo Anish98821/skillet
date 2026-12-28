@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/banner-dark.svg" />
-    <img src="docs/banner.svg" alt="skillet: team Claude skills that earn their way in" width="600" />
+    <img src="docs/banner.svg" alt="skillet: shared agent skills, shaped by your team" width="600" />
   </picture>
 </p>
 
@@ -20,7 +20,7 @@
 
 # skillet
 
-**Your team's Claude skills, in one GitHub repo, where they earn their way in.**
+**Shared agent skills, shaped by your team.** Propose one, try each other's, and vote for the ones worth keeping. All in one GitHub repo.
 
 - **Bottom-up.** Anyone can propose a skill. Teammates try it, vote, and the good ones get promoted.
 - **Personal by default.** Skills are templates, so each person answers their own questions.

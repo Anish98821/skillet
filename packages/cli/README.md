@@ -1,8 +1,8 @@
 # skillet
 
-**Your team's agent skills, in one GitHub repo, where they earn their way in.**
+**Shared agent skills, shaped by your team.** Propose one, try each other's, and vote for the ones worth keeping. All in one GitHub repo.
 
-Anyone can propose a skill. Teammates try it and vote, and the good ones get promoted. Works with Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot and [many more](https://github.com/Anish98821/skillet#other-agents). There's no server: GitHub handles access, history, review and votes.
+Works with Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot and [many more](https://github.com/Anish98821/skillet#other-agents). There's no server: GitHub handles access, history, review and votes.
 
 ```bash
 npm i -g skilletcli

@@ -8,7 +8,7 @@ from fontTools.pens.transformPen import TransformPen
 src, out = sys.argv[1], sys.argv[2]
 jobs = {
     "word": ("skillet", 800, 96, -0.035),
-    "tag": ("Team Claude skills that earn their way in", 500, 24, -0.01),
+    "tag": ("Shared agent skills, shaped by your team", 500, 24, -0.01),
 }
 res = {}
 for key, (text, wght, opsz, track) in jobs.items():
