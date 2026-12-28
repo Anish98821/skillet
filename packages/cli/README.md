@@ -5,7 +5,7 @@
 Works with Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot and [many more](https://github.com/Anish98821/skillet#other-agents). There's no server: GitHub handles access, history, review and votes.
 
 ```bash
-npm i -g skilletcli
+npm i -g @anish98821/skillet
 skillet setup              # sign in to GitHub, pick or make the team's skills repo
 skillet init <project>     # in a product repo: get that project's skills
 ```

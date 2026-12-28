@@ -1,5 +1,5 @@
 {
-  "name": "skilletcli",
+  "name": "@anish98821/skillet",
   "version": "0.2.0",
   "description": "The team's agent skills from one GitHub repo: propose, try, vote, promote, with per-person templates",
   "license": "MIT",
@@ -10,6 +10,7 @@
     "directory": "packages/cli"
   },
   "bugs": "https://github.com/Anish98821/skillet/issues",
+  "publishConfig": { "access": "public" },
   "type": "module",
   "bin": {
     "skillet": "dist/skillet.cjs"

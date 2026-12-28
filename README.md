@@ -89,7 +89,7 @@ The types are `string`, `path`, `choice` and `boolean`. Add `"required": false` 
 ### Set one up
 
 ```bash
-npm i -g skilletcli
+npm i -g @anish98821/skillet
 skillet setup          # pick "Make a new one"
 ```
 
@@ -113,7 +113,7 @@ A GitHub admin who isn't in `skillet.json` gets an offer to open a pull request 
 ## Everyone: setup, then init
 
 ```bash
-npm i -g skilletcli
+npm i -g @anish98821/skillet
 skillet setup                # sign in to GitHub, pick the team's skills repo
 ```
 
@@ -195,7 +195,7 @@ pnpm build       # action bundle and CLI
 | Path | What |
 | --- | --- |
 | `packages/core` | Layout, forms, scanning, catalog, sync planning, PR and guard rules, GitHub client, installer |
-| `packages/cli` | `skilletcli`, plus the bundled skill in `skill/SKILL.md` |
+| `packages/cli` | `@anish98821/skillet`, plus the bundled skill in `skill/SKILL.md` |
 | `packages/action`, `action.yml`, `action/` | The GitHub Action. `action/index.cjs` is committed; rebuild it before tagging |
 | `template/` | What an org copies to start its skills repo |
 | `legacy/vscode-v1/` | The v1 VS Code extension, not yet ported to v2 |

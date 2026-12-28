@@ -19,7 +19,7 @@ Many skills are templates. Their `{{placeholders}}` get filled from each person'
 
 ## Run it
 
-Install with `npm i -g skilletcli`. The command is `skillet`. It needs a GitHub token from `gh auth login` or `GITHUB_TOKEN`.
+Install with `npm i -g @anish98821/skillet`. The command is `skillet`. It needs a GitHub token from `gh auth login` or `GITHUB_TOKEN`.
 
 **Always pass `--json`.** You get one JSON object on stdout, and skillet never waits for typed input. Exit codes:
 

@@ -141,7 +141,7 @@ Most of the time, an agent runs skillet for the user, not the user at a terminal
 
 ## Name
 
-**Skillet** (double l, decided 2026-12-15). The npm package is **`skilletcli`** (`npm i -g skilletcli`), because plain `skillet` is an unrelated package. The command is `skillet`. The VS Code extension id will be `anish98821.skillet`. The GitHub users `skillet` and `skillet-dev` are taken, which only matters if the repo moves to its own org. The rename happens as part of the v2 rework.
+**Skillet** (double l, decided 2026-12-15). The npm package is **`@anish98821/skillet`** (`npm i -g @anish98821/skillet`), because plain `skillet` is an unrelated package. The command is `skillet`. The VS Code extension id will be `anish98821.skillet`. The GitHub users `skillet` and `skillet-dev` are taken, which only matters if the repo moves to its own org. The rename happens as part of the v2 rework.
 
 ## Changed while building (2026-12-15)
 

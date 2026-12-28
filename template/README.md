@@ -16,7 +16,7 @@ The stages are `proposal`, `recommended` and `mandated`.
 In a product repo:
 
 ```bash
-npm i -g skilletcli
+npm i -g @anish98821/skillet
 skillet setup --repo OWNER/REPO   # once per machine: org skills for you, everywhere
 skillet init <project>            # in a product repo: writes .skillet, commit it
 skillet sync                      # later, for updates
