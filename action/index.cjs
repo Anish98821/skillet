@@ -7664,10 +7664,10 @@ async function scanRepo(files, read, cfg, dirShas2) {
   const skills = [];
   const problems = [];
   const dirs = [...groupSkillDirs(files).values()].sort((a, b) => a.dir.localeCompare(b.dir));
-  const byId = /* @__PURE__ */ new Map();
-  for (const d of dirs) byId.set(d.id, [...byId.get(d.id) ?? [], d]);
+  const byId2 = /* @__PURE__ */ new Map();
+  for (const d of dirs) byId2.set(d.id, [...byId2.get(d.id) ?? [], d]);
   const clash = /* @__PURE__ */ new Set();
-  for (const [id, list] of byId) {
+  for (const [id, list] of byId2) {
     if (list.length < 2) continue;
     for (const d of list) {
       clash.add(d.dir);
@@ -8040,6 +8040,89 @@ async function loadRemote(gh, repo, ref) {
 var import_node_path2 = require("node:path");
 var SKILLS_DIR = (0, import_node_path2.join)(".claude", "skills");
 
+// ../core/src/agents.ts
+var SHARED_AGENT = "universal";
+var own = (id, name, project, global = project) => ({ id, name, project, global });
+var shared = (id, name) => own(id, name, ".agents/skills");
+var AGENTS = [
+  own("claude-code", "Claude Code", ".claude/skills"),
+  shared(SHARED_AGENT, "Universal"),
+  shared("amp", "Amp"),
+  shared("antigravity-cli", "Antigravity CLI"),
+  shared("augment", "Augment"),
+  shared("autohand-code", "Autohand Code CLI"),
+  shared("cline", "Cline"),
+  shared("codestudio", "Code Studio"),
+  shared("codex", "Codex"),
+  shared("command-code", "Command Code"),
+  shared("crush", "Crush"),
+  shared("cursor", "Cursor"),
+  shared("deepagents", "Deep Agents"),
+  shared("devin", "Devin for Terminal"),
+  shared("dexto", "Dexto"),
+  shared("droid", "Droid"),
+  shared("firebender", "Firebender"),
+  shared("fx", "fx"),
+  shared("gemini-cli", "Gemini CLI"),
+  shared("github-copilot", "GitHub Copilot"),
+  shared("goose", "Goose"),
+  shared("grok", "Grok Build"),
+  shared("junie", "Junie"),
+  shared("kilo", "Kilo Code"),
+  shared("kimchi", "Kimchi"),
+  shared("kimi-code-cli", "Kimi Code CLI"),
+  shared("kiro-cli", "Kiro CLI"),
+  shared("loaf", "Loaf"),
+  shared("mcpjam", "MCPJam"),
+  shared("minimax-code", "MiniMax Code"),
+  shared("mistral-vibe", "Mistral Vibe"),
+  shared("mux", "Mux"),
+  shared("opencode", "OpenCode"),
+  shared("openhands", "OpenHands"),
+  shared("pi", "Pi"),
+  shared("pochi", "Pochi"),
+  shared("posit-assistant", "Posit Assistant"),
+  shared("qoder", "Qoder"),
+  shared("qoder-cn", "Qoder CN"),
+  shared("qwen-code", "Qwen Code"),
+  shared("reasonix", "Reasonix"),
+  shared("roo", "Roo Code"),
+  shared("rovodev", "Rovo Dev"),
+  shared("sarvam-code", "Sarvam Code"),
+  shared("tabnine-cli", "Tabnine CLI"),
+  shared("warp", "Warp"),
+  shared("windsurf", "Windsurf"),
+  shared("zcode", "ZCode"),
+  shared("zed", "Zed"),
+  shared("zencoder", "Zencoder"),
+  shared("zenflow", "Zenflow"),
+  own("adal", "AdaL", ".adal/skills"),
+  own("aider-desk", "AiderDesk", ".aider-desk/skills"),
+  own("antigravity", "Antigravity", ".agents/skills", ".gemini/config/skills"),
+  own("astrbot", "AstrBot", "data/skills", ".astrbot/data/skills"),
+  own("bob", "IBM Bob", ".bob/skills"),
+  own("codearts-agent", "CodeArts Agent", ".codeartsdoer/skills"),
+  own("codebuddy", "CodeBuddy", ".codebuddy/skills"),
+  own("codemaker", "Codemaker", ".codemaker/skills"),
+  own("continue", "Continue", ".continue/skills"),
+  own("cortex", "Cortex Code", ".agents/skills", ".snowflake/cortex/skills"),
+  own("forgecode", "ForgeCode", ".forge/skills", ".agents/skills"),
+  own("hermes-agent", "Hermes Agent", ".agents/skills", ".hermes/skills"),
+  own("inference-sh", "inference.sh", ".inferencesh/skills"),
+  own("jazz", "Jazz", ".jazz/skills", ".agents/skills"),
+  own("kode", "Kode", ".kode/skills"),
+  own("lingma", "Lingma", ".lingma/skills"),
+  own("moxby", "Moxby", ".moxby/skills"),
+  own("neovate", "Neovate", ".neovate/skills"),
+  own("ona", "Ona", ".agents/skills", ".ona/skills"),
+  own("openclaw", "OpenClaw", ".agents/skills", ".openclaw/skills"),
+  own("terramind", "Terramind", ".terramind/skills"),
+  own("tinycloud", "Tinycloud", ".tinycloud/skills"),
+  own("trae", "Trae", ".trae/skills"),
+  own("trae-cn", "Trae CN", ".trae/skills", ".trae-cn/skills")
+];
+var byId = new Map(AGENTS.map((a) => [a.id, a]));
+
 // ../core/src/check.ts
 function checkChange(input2) {
   const { changed, cfg, base, head } = input2;
@@ -8295,16 +8378,16 @@ async function syncDiscussions(gh, repo, cfg, skills, previous) {
   }
   const allowed = await voterFilter(gh, repo);
   const existing = await gh.listDiscussions(repo, categoryId);
-  const byId = /* @__PURE__ */ new Map();
+  const byId2 = /* @__PURE__ */ new Map();
   for (const d of existing) {
     const id = markerId(d.body);
     if (!id) continue;
-    const prev = byId.get(id);
-    if (!prev || prev.closed && !d.closed) byId.set(id, d);
+    const prev = byId2.get(id);
+    if (!prev || prev.closed && !d.closed) byId2.set(id, d);
   }
   const before = new Map((previous?.skills ?? []).map((s) => [s.id, s]));
   for (const s of skills) {
-    const d = byId.get(s.id);
+    const d = byId2.get(s.id);
     if (!d) {
       const made = await gh.createDiscussion(repoId, categoryId, s.id, discussionBody(s, repo));
       log(`opened discussion #${made.number} for ${s.id}`);
@@ -8322,7 +8405,7 @@ async function syncDiscussions(gh, repo, cfg, skills, previous) {
     votes[s.id] = { votes: countVotes(d, [d.author, s.author], allowed), discussion: { number: d.number, url: d.url } };
   }
   const live = new Set(skills.map((s) => s.id));
-  for (const [id, d] of byId) {
+  for (const [id, d] of byId2) {
     if (live.has(id) || d.closed || !before.has(id)) continue;
     try {
       await gh.commentDiscussion(d.id, "This skill was removed from the repo.");

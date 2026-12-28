@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { ensureSelfSkill, GitHubError } from "@skillet/core";
+import { agentFolders, chosenAgents, DEFAULT_AGENTS, ensureSelfSkill, GitHubError, otherFolders, removeSelfSkill } from "@skillet/core";
 import skillMd from "../skill/SKILL.md";
 import * as cmd from "./commands.js";
 import { CliError, describeQuestions, EXIT, makeIo, usage } from "./io.js";
@@ -13,6 +13,7 @@ Set up
   skillet setup                                sign in and pick (or make) the team's skills repo
   skillet init [project]                       use a project's skills in this repo; writes .skillet
   skillet sync                                 pull updates, ask any new questions
+  skillet agents [id ...] [--all]              which agents get the skills: claude-code, codex, cursor…
 
 Find and try
   skillet list [--all]                         skills for this project (--all: every project)
@@ -39,10 +40,11 @@ Options
   --answers <f>   answers as JSON: {"<skill>": {"<key>": "<value>"}}
   --set k=v       an answer for the skill named (repeatable)
   --no-input      never prompt, even in a terminal
+  --agents a,b    setup, init, sync: install for these agents from now on
   --repo, --ref, --project, --org, --all, --remove, --force, --new, --public
 
 Exit codes: 0 ok, 1 error, 2 usage, 3 needs answers, 4 needs --yes.
-Agents: read ~/.claude/skills/skillet/SKILL.md, and always pass --json.
+Agents: read the installed skillet skill (~/.claude/skills/skillet/SKILL.md by default), and always pass --json.
 Auth: GITHUB_TOKEN, GH_TOKEN or \`gh auth token\`.`;
 
 /** HELP with the banner and colour, for a terminal. */
@@ -74,6 +76,7 @@ function parse() {
         force: { type: "boolean" },
         new: { type: "string" },
         public: { type: "boolean" },
+        agents: { type: "string" },
         defaults: { type: "boolean" },
         answers: { type: "string" },
         set: { type: "string", multiple: true },
@@ -95,6 +98,8 @@ async function run(ctx: cmd.Ctx, name: string, args: string[]): Promise<cmd.Resu
     case "sync":
     case "update":
       return cmd.sync(ctx);
+    case "agents":
+      return cmd.agents(ctx, args);
     case "list":
     case "ls":
       return cmd.list(ctx);
@@ -123,6 +128,15 @@ async function run(ctx: cmd.Ctx, name: string, args: string[]): Promise<cmd.Resu
   }
 }
 
+/** Keep skillet's own skill in the global folder of every chosen agent, and out of the others. */
+async function placeSelfSkill(): Promise<string | null> {
+  const agents = await chosenAgents().catch(() => DEFAULT_AGENTS);
+  let wrote: string | null = null;
+  for (const f of agentFolders(agents, null)) wrote = (await ensureSelfSkill(skillMd, VERSION, f.dir).catch(() => null)) ?? wrote;
+  for (const f of otherFolders(agents, null)) await removeSelfSkill(f.dir).catch(() => false);
+  return wrote;
+}
+
 async function main(): Promise<number> {
   const parsed = parse();
   const json = process.argv.includes("--json");
@@ -137,7 +151,7 @@ async function main(): Promise<number> {
 
   // Keep skillet's own skill current so agents know how to drive it. Never fatal.
   let selfSkill: string | null = null;
-  if (!process.env.SKILLET_NO_SELF_SKILL) selfSkill = await ensureSelfSkill(skillMd, VERSION).catch(() => null);
+  if (!process.env.SKILLET_NO_SELF_SKILL) selfSkill = await placeSelfSkill();
 
   if (v.version) {
     if (json) emit({ status: "ok", version: VERSION });
@@ -151,7 +165,7 @@ async function main(): Promise<number> {
   }
 
   const io = makeIo({ json: !!v.json, noInput: !!v["no-input"] });
-  if (selfSkill) io.say(`${M}${out.ok("✓")} ${out.dim(`Installed the skillet skill for Claude at ${selfSkill}`)}\n`);
+  if (selfSkill) io.say(`${M}${out.ok("✓")} ${out.dim(`Installed the skillet skill at ${selfSkill}`)}\n`);
   const ctx = new cmd.Ctx(io, {
     json: !!v.json,
     yes: !!v.yes,
@@ -168,9 +182,12 @@ async function main(): Promise<number> {
     set: v.set ?? [],
     newRepo: v.new,
     public: !!v.public,
+    agents: v.agents,
   });
   try {
     const result = await run(ctx, name, args);
+    // The agents may have just changed.
+    if (!process.env.SKILLET_NO_SELF_SKILL) selfSkill = (await placeSelfSkill()) ?? selfSkill;
     const failed = Array.isArray(result.failed) && result.failed.length > 0;
     const waiting = Array.isArray(result.questions) && result.questions.length > 0;
     const status = failed ? "error" : waiting ? "needs_input" : "ok";

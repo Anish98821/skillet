@@ -117,7 +117,7 @@ npm i -g skilletcli
 skillet setup                # sign in to GitHub, pick the team's skills repo
 ```
 
-`setup` uses your `gh` login (or `GITHUB_TOKEN`). It lists your repos that have a `skillet.json`, with your role in each, and saves your pick to `~/.skillet/config.json`. The org skills install once, for you, in `~/.claude/skills/`, so Claude has them in every folder.
+`setup` uses your `gh` login (or `GITHUB_TOKEN`). It lists your repos that have a `skillet.json`, with your role in each, and saves your pick to `~/.skillet/config.json`. The org skills install once, for you, in `~/.claude/skills/`, so your agent has them in every folder. (Not on Claude Code? See [Other agents](#other-agents).)
 
 Then, in a product repo:
 
@@ -133,12 +133,26 @@ That project's own skills install into the repo. `.skillet` is all a teammate ne
 
 A project skill installs into `.claude/skills/<name>/`. If the project's `.skillet` names a different repo from your setup's, that repo's org skills install there too. Skillet keeps them out of git with its own block in `.claude/skills/.gitignore`, so skills the repo commits itself are left alone. A lockfile there records what's installed, what you're trying, and what you've opted out of. Your answers live in `~/.skillet/values/<owner>/<repo>/<project>.json`.
 
+### Other agents
+
+Skillet installs for Claude Code unless you say otherwise. In a terminal, `setup` asks where to install skills; change it any time, by agent:
+
+```bash
+skillet agents claude-code codex   # install for both from now on
+skillet agents --all               # every agent skillet knows
+```
+
+Codex, Cursor, Gemini CLI, GitHub Copilot, OpenCode and most others read one shared folder, `.agents/skills/`. Agents with a folder of their own, like Trae or Continue, get a copy there. Naming two agents that share a folder installs one copy. Paths follow [vercel-labs/skills](https://github.com/vercel-labs/skills/blob/main/docs/agents.md).
+
+The choice is yours, not the project's: it's saved in `~/.skillet/config.json`, and teammates can each use a different agent. Every folder gets a full copy with your answers filled in, its own lockfile and its own `.gitignore` block. Dropping an agent removes what skillet put in its folder: right away for your global skills and the project you're in, and on the next `sync` in other projects.
+
 ## CLI
 
 ```
 skillet setup                                sign in and pick (or make) the team's skills repo
 skillet init [project]                       use a project's skills in this repo
 skillet sync                                 pull updates; ask any new questions
+skillet agents [id ...] [--all]              which agents get the skills
 skillet list [--all]                         ✓ installed, × opted out, △ votes
 skillet show <skill>
 skillet try <skill> [--remove]
@@ -165,7 +179,7 @@ In a terminal, skillet asks template questions and confirms before it opens PRs 
 
 You answer with `skillet config <skill> --set key=value`, with `--answers file.json` (`{"<skill>": {"<key>": "<value>"}}`), or with `--defaults`.
 
-On its first run, the CLI installs its own skill at `~/.claude/skills/skillet/` and keeps it matched to the CLI's version. That skill tells Claude to pass every template question to the user, never to invent answers, and to get the user's agreement before passing `--yes`. Set `SKILLET_NO_SELF_SKILL=1` to turn this off.
+On its first run, the CLI installs its own skill at `~/.claude/skills/skillet/` (and in the global folder of each other agent you chose) and keeps it matched to the CLI's version. That skill tells the agent to pass every template question to the user, never to invent answers, and to get the user's agreement before passing `--yes`. Set `SKILLET_NO_SELF_SKILL=1` to turn this off.
 
 The token comes from `GITHUB_TOKEN`, `GH_TOKEN` or `gh auth token`.
 

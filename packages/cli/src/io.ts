@@ -33,7 +33,7 @@ export interface Io {
   /** Free text, with a default taken on Enter. Only call when interactive. */
   text(question: string, def?: string): Promise<string>;
   /** Tick items in a list. Only call when interactive. */
-  checklist(head: string, items: CheckItem[]): Promise<boolean[]>;
+  checklist(head: string, items: CheckItem[], action?: string): Promise<boolean[]>;
   /** Wait for Enter. Only call when interactive. */
   pause(message: string): Promise<void>;
   close(): void;
@@ -107,10 +107,10 @@ export function makeIo(opts: { json: boolean; noInput: boolean }): Io {
       const a = (await line().question(`${M}${out.brand("?")} ${out.bold(question)}${def ? out.dim(` [${def}]`) : ""} ${out.brand("›")} `)).trim();
       return a || def || "";
     },
-    async checklist(head, items) {
+    async checklist(head, items, action = "Install") {
       rl?.close();
       rl = null;
-      const picked = await checklist(`${M}${out.brand("?")} ${out.bold(head)}`, items, "Install");
+      const picked = await checklist(`${M}${out.brand("?")} ${out.bold(head)}`, items, action);
       const n = picked.filter(Boolean).length;
       console.log(`${M}${out.brand("?")} ${out.bold(head)} ${out.brand("›")} ${n ? `${n} selected` : out.dim("none")}`);
       return picked;
@@ -203,8 +203,8 @@ export interface CheckItem {
 }
 
 /**
- * Checkbox list: an "All" row, the items, then an "Install" row. Enter or space ticks the row under
- * the cursor (all of them on "All"); Enter on "Install" confirms. `a` toggles all from anywhere.
+ * Checkbox list: an "All" row, the items, then an action row ("Install 3 →"). Enter or space ticks the row under
+ * the cursor (all of them on "All"); Enter on the action confirms. `a` toggles all from anywhere.
  */
 function checklist(head: string, items: CheckItem[], action: string): Promise<boolean[]> {
   const on = items.map((it) => it.checked);

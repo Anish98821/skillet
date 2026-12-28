@@ -1,10 +1,22 @@
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  agentFolders,
+  AGENTS,
   buildCatalog,
+  chosenAgents,
+  clearFolder,
+  detectAgents,
+  otherFolders,
+  placeNames,
+  places,
+  readAgents,
+  removeSelfSkill,
+  syncGitignoreIn,
+  writeAgents,
   checkChange,
   countVotes,
   discussionMarker,
@@ -456,6 +468,98 @@ describe("on disk", () => {
     expect(await ensureSelfSkill(md("skillet"), "1.0.1")).toBeTruthy();
     await rm(join(dir, "claude", "skills", "skillet", ".skillet-self.json"));
     expect(await ensureSelfSkill(md("skillet"), "2.0.0")).toBeNull();
+  });
+});
+
+describe("agents", () => {
+  let dir: string;
+  const keys = ["SKILLET_HOME", "CLAUDE_CONFIG_DIR", "HOME", "USERPROFILE"] as const;
+  const prev = keys.map((k) => process.env[k]);
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "skillet-"));
+    process.env.SKILLET_HOME = join(dir, ".skillet");
+    process.env.HOME = process.env.USERPROFILE = dir;
+    delete process.env.CLAUDE_CONFIG_DIR;
+  });
+  afterEach(async () => {
+    keys.forEach((k, i) => (prev[i] === undefined ? delete process.env[k] : (process.env[k] = prev[i])));
+    await rm(dir, { recursive: true, force: true });
+  });
+  const labels = (ids: string[], root: string | null) => agentFolders(ids, root).map((f) => f.label);
+
+  it("gives every agent a unique id and one folder per path", () => {
+    expect(new Set(AGENTS.map((a) => a.id)).size).toBe(AGENTS.length);
+    expect(labels(["claude-code", "codex", "cursor", "openclaw"], dir)).toEqual([".claude/skills", ".agents/skills"]);
+    expect(labels(["claude-code", "codex", "openclaw"], null)).toEqual(["~/.claude/skills", "~/.agents/skills", "~/.openclaw/skills"]);
+    expect(agentFolders(["codex"], null)[0].dir).toBe(join(dir, ".agents", "skills"));
+    expect(otherFolders(["codex"], dir).map((f) => f.label)).not.toContain(".agents/skills");
+    expect(otherFolders(["codex"], dir).map((f) => f.label)).toContain(".claude/skills");
+  });
+
+  it("counts a linked skills folder once", async () => {
+    await mkdir(join(dir, ".agents", "skills"), { recursive: true });
+    await mkdir(join(dir, ".claude"));
+    await symlink(join(dir, ".agents", "skills"), join(dir, ".claude", "skills"), "junction");
+    expect(labels(["claude-code", "codex"], null)).toEqual(["~/.claude/skills"]);
+    expect(otherFolders(["claude-code"], null).map((f) => f.label)).not.toContain("~/.agents/skills");
+  });
+
+  it("treats agents that get the same files as one place", () => {
+    const all = places();
+    const at = (id: string) => all.find((p) => p.agents.includes(id))!;
+    expect(at("codex")).toBe(at("cursor"));
+    expect(at("codex").label).toBe(".agents/skills");
+    expect(placeNames(at("codex"))).toMatch(/^Codex, Cursor, Gemini CLI, GitHub Copilot, OpenCode \+\d+$/);
+    // Own folder on one side only: named after that one.
+    expect(at("openclaw").label).toBe(".openclaw/skills");
+    expect(at("jazz").label).toBe(".jazz/skills");
+    expect(new Set(all.map((p) => p.label)).size).toBe(all.length);
+    expect(all.flatMap((p) => p.agents).length).toBe(AGENTS.length);
+  });
+
+  it("detects agents by what's in their home folder, not by skills alone", async () => {
+    expect(detectAgents()).toEqual([]);
+    await mkdir(join(dir, ".kiro", "skills"), { recursive: true });
+    await mkdir(join(dir, ".trae", "skills"), { recursive: true });
+    await mkdir(join(dir, ".agents", "skills"), { recursive: true });
+    expect(detectAgents()).toEqual([]);
+    await writeFile(join(dir, ".trae", "argv.json"), "{}");
+    await mkdir(join(dir, ".codex"));
+    await writeFile(join(dir, ".codex", "config.toml"), "");
+    expect(detectAgents()).toEqual(["codex", "trae"]);
+  });
+
+  it("remembers the choice next to setup's repo, whichever comes first", async () => {
+    expect(await readAgents()).toBeNull();
+    expect(await chosenAgents()).toEqual(["claude-code"]);
+    await writeAgents(["codex", "nope", "codex"]);
+    expect(await readGlobalConfig()).toBeNull();
+    await writeGlobalConfig({ repo: "a/b" });
+    expect(await readAgents()).toEqual(["codex"]);
+    await writeAgents(["claude-code"]);
+    expect(await readGlobalConfig()).toEqual({ repo: "a/b" });
+  });
+
+  it("clears only its own things from a folder", async () => {
+    const root = join(dir, ".agents", "skills");
+    const lock = emptyLock("a/b", "api");
+    await installSkillIn(root, lock, "x", [{ rel: "SKILL.md", content: enc.encode(md("x")) }]);
+    lock.skills["x"] = { id: "org/x", stage: "mandated", sha: "s", valuesHash: "h", installedAt: "" };
+    await mkdir(join(root, "mine"));
+    await writeFile(join(root, ".gitignore"), "scratch/\n");
+    await syncGitignoreIn(root, lock);
+    await writeLockIn(root, lock);
+    expect(await clearFolder(root, lock)).toEqual(["x"]);
+    expect((await readdir(root)).sort()).toEqual([".gitignore", "mine"]);
+    expect(await readFile(join(root, ".gitignore"), "utf8")).toBe("scratch/\n");
+  });
+
+  it("takes its own skill out again, but not a user's", async () => {
+    const root = join(dir, ".agents", "skills");
+    await ensureSelfSkill(md("skillet"), "1.0.0", root);
+    expect(await removeSelfSkill(root)).toBe(true);
+    await mkdir(join(root, "skillet"));
+    expect(await removeSelfSkill(root)).toBe(false);
   });
 });
 

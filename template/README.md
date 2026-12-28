@@ -22,7 +22,7 @@ skillet init <project>            # in a product repo: writes .skillet, commit i
 skillet sync                      # later, for updates
 ```
 
-Org skills install into `~/.claude/skills/`; a project's own skills install into its `.claude/skills/` and stay out of git. If a skill asks questions (where to save files, say), you answer once per project. Your answers stay on your machine.
+Org skills install into `~/.claude/skills/`; a project's own skills install into its `.claude/skills/` and stay out of git. For Codex, Cursor and other agents, run `skillet agents claude-code codex` with the ones you use. If a skill asks questions (where to save files, say), you answer once per project. Your answers stay on your machine.
 
 ## Share
 

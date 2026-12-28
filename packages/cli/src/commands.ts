@@ -4,18 +4,25 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import {
   addAdmin,
+  agentFolders,
+  AGENTS,
   answersElsewhere,
   blocking,
   CATALOG_FILE,
+  chosenAgents,
+  clearFolder,
   CONFIG_FILE,
   countVotes,
+  detectAgents,
   downloadSkill,
   fillTemplate,
+  findAgent,
   findProject,
   findSkill,
   folderBlobs,
   GitHub,
   GitHubError,
+  hasLock,
   InstallConflict,
   inspectRepo,
   installSkillIn,
@@ -28,9 +35,13 @@ import {
   missingFields,
   normalizeAnswer,
   ORG_SCOPE,
+  otherFolders,
   parseConfig,
   parseRepo,
+  placeNames,
+  places,
   planSync,
+  readAgents,
   readGlobalConfig,
   readLockIn,
   readLocalSkill,
@@ -39,25 +50,27 @@ import {
   roleLabel,
   sameRepo,
   saveValues,
+  SHARED_AGENT,
   skillDir,
   SkillNotFound,
   skillsForProject,
-  skillsRoot,
   stampAuthor,
-  syncGitignore,
+  syncGitignoreIn,
   toQuestions,
   uninstallSkillIn,
-  userSkillsRoot,
   WORKFLOW_FILE,
+  writeAgents,
   writeGlobalConfig,
   writeLockIn,
   writeProjectFile,
   type CatalogEntry,
   type Finding,
+  type Folder,
   type FormField,
   type GlobalConfig,
   type Lock,
   type NewFile,
+  type Place,
   type Project,
   type ProjectValues,
   type Question,
@@ -65,6 +78,7 @@ import {
   type RepoInfo,
   type RepoRef,
   type RepoReport,
+  type SkillFile,
 } from "@skillet/core";
 import { CliError, EXIT, pad, truncate, usage, type Io } from "./io.js";
 import { banner, M, out as c, rule, spin, stage, stageMark } from "./ui.js";
@@ -87,14 +101,17 @@ export interface Opts {
   newRepo?: string;
   /** setup: make the new repo public. */
   public: boolean;
+  /** setup, init, sync: which agents to install for, comma separated. */
+  agents?: string;
 }
 
 export type Result = Record<string, unknown> & { questions?: Question[]; failed?: unknown[] };
 
 /**
  * Where skills get installed.
- * - global: the org skills, in ~/.claude/skills, for this person everywhere. Set by `skillet setup`.
- * - project: one product repo's skills, in its .claude/skills. Named by its .skillet file.
+ * - global: the org skills, for this person everywhere. Set by `skillet setup`.
+ * - project: one product repo's skills. Named by its .skillet file.
+ * Each installs a full copy into every folder the person's agents read (~/.claude/skills, ~/.agents/skills, …).
  * A project whose repo is the one setup points at leaves the org skills to the global install.
  */
 export interface Target {
@@ -103,16 +120,30 @@ export interface Target {
   ref?: string;
   /** Key for the lock and the answers: the project id, or "org" for the global install. */
   project: string;
-  /** The skills folder. */
-  dir: string;
-  /** The project's root, for its .gitignore. */
-  root?: string;
+  /** The skills folders, one per kind of agent. Each has its own lock; what the person tries and skips is the same in all. */
+  folders: Folder[];
+  /** Folders of agents no longer chosen that still hold skills from an earlier sync. */
+  stale: Folder[];
   /** The org skills live in the global install, not here. */
   orgElsewhere: boolean;
 }
 
 const includeFor = (t: Target) => (e: CatalogEntry) => t.kind === "global" || !t.orgElsewhere || e.scope !== ORG_SCOPE;
-const where = (t: Target) => (t.kind === "global" ? "~/.claude/skills" : ".claude/skills");
+const folderList = (list: { label: string }[]) => (list.length > 3 ? `${list.length} folders` : list.map((f) => f.label).join(", "));
+
+/** The install's lock: the first folder that has one, so a newly added agent's folder follows the others. */
+async function readChoices(t: Target): Promise<Lock> {
+  const from = [...t.folders, ...t.stale].find(hasLock) ?? t.folders[0];
+  return readLockIn(from.dir, t.repo, t.project);
+}
+
+/** Save what's tried and opted out to every folder's lock. */
+async function writeChoices(t: Target, lock: Pick<Lock, "tried" | "optOut">) {
+  for (const [i, f] of t.folders.entries()) {
+    if (i > 0 && !hasLock(f)) continue;
+    await writeLockIn(f.dir, { ...(await readLockIn(f.dir, t.repo, t.project)), tried: lock.tried, optOut: lock.optOut });
+  }
+}
 
 export class Ctx {
   private client: GitHub | null = null;
@@ -152,14 +183,19 @@ export class Ctx {
 
   async globalTarget(): Promise<Target | null> {
     const g = await this.global();
-    return g ? { kind: "global", repo: g.repo, ref: g.ref, project: ORG_SCOPE, dir: userSkillsRoot(), orgElsewhere: false } : null;
+    return g ? { kind: "global", repo: g.repo, ref: g.ref, project: ORG_SCOPE, ...(await this.folders(null)), orgElsewhere: false } : null;
+  }
+
+  private async folders(root: string | null): Promise<Pick<Target, "folders" | "stale">> {
+    const agents = await chosenAgents();
+    return { folders: agentFolders(agents, root), stale: otherFolders(agents, root).filter(hasLock) };
   }
 
   async projectTarget(p?: Project | null): Promise<Target | null> {
     p ??= await this.project();
     if (!p) return null;
     const g = await this.global();
-    return { kind: "project", repo: p.repo, ref: p.ref, project: p.project, dir: skillsRoot(p.root), root: p.root, orgElsewhere: sameRepo(g?.repo, p.repo) };
+    return { kind: "project", repo: p.repo, ref: p.ref, project: p.project, ...(await this.folders(p.root)), orgElsewhere: sameRepo(g?.repo, p.repo) };
   }
 
   /** The install a skill belongs in: org skills go global when this project leaves them there. */
@@ -265,8 +301,12 @@ async function confirmOrStop(ctx: Ctx, action: string, plan: Record<string, unkn
 interface SyncReport extends Result {
   repo: string;
   project: string;
-  /** "global" for the org skills in ~/.claude/skills, "project" for a repo's own. */
+  /** "global" for the org skills, "project" for a repo's own. */
   scope: "global" | "project";
+  /** Where they were installed. */
+  folders: string[];
+  /** Folders emptied because their agents aren't chosen any more. */
+  cleared?: string[];
   installed: { id: string; name: string; reason: string }[];
   removed: { id: string; name: string; reason: string }[];
   unchanged: string[];
@@ -288,7 +328,7 @@ async function askSkill(io: Io, t: Target, entry: CatalogEntry, fields: FormFiel
  */
 async function setupStages(ctx: Ctx, t: Target, state: RemoteState): Promise<{ lock: Lock; values: ProjectValues }> {
   const { io } = ctx;
-  const lock = await readLockIn(t.dir, t.repo, t.project);
+  const lock = await readChoices(t);
   const values = await loadValues(t.repo, t.project);
   const offered = skillsForProject(state.skills, t.project).filter(includeFor(t));
   const required = offered.filter((e) => e.stage === "mandated");
@@ -347,7 +387,7 @@ const stagesWanted = (ctx: Ctx) => ctx.io.interactive && !ctx.opts.defaults && !
 export async function runSync(ctx: Ctx, t: Target, opts: { state?: RemoteState; lock?: Lock; values?: ProjectValues } = {}): Promise<SyncReport> {
   const { io } = ctx;
   const state = opts.state ?? (await ctx.state(t.repo, ctx.opts.ref ?? t.ref));
-  const lock = opts.lock ?? (await readLockIn(t.dir, t.repo, t.project));
+  const lock = opts.lock ?? (await readChoices(t));
   const values = opts.values ?? (await loadValues(t.repo, t.project));
   const include = includeFor(t);
 
@@ -369,38 +409,56 @@ export async function runSync(ctx: Ctx, t: Target, opts: { state?: RemoteState; 
     plan = planSync(state.skills, t.project, lock, values, include);
   }
 
-  const report: SyncReport = { repo: t.repo, project: t.project, scope: t.kind, installed: [], removed: [], unchanged: plan.unchanged.map((e) => e.id), questions: [], failed: [] };
-  for (const item of plan.install) {
-    const { entry } = item;
-    try {
-      const files = renderFiles(await downloadSkill(ctx.gh(), state, entry.path), item.answers);
-      await installSkillIn(t.dir, lock, entry.name, files, { force: ctx.opts.force, label: `${where(t)}/${entry.name}` });
-      lock.skills[entry.name] = { id: entry.id, stage: entry.stage, sha: entry.sha, valuesHash: item.valuesHash, installedAt: new Date().toISOString() };
-      report.installed.push({ id: entry.id, name: entry.name, reason: item.reason });
-    } catch (e) {
-      const message = e instanceof InstallConflict ? `${e.message}; rename yours or rerun with --force to replace it` : (e as Error).message;
-      report.failed.push({ id: entry.id, message });
+  const report: SyncReport = { repo: t.repo, project: t.project, scope: t.kind, folders: t.folders.map((f) => f.label), installed: [], removed: [], unchanged: [], questions: [], failed: [] };
+  // Each folder is brought in line on its own, so one that was just added or fell behind catches up.
+  const downloads = new Map<string, Promise<SkillFile[]>>();
+  const download = (path: string) => {
+    if (!downloads.has(path)) downloads.set(path, downloadSkill(ctx.gh(), state, path));
+    return downloads.get(path)!;
+  };
+  const unchanged = new Set<string>();
+  for (const f of t.folders) {
+    const fl: Lock = { ...(await readLockIn(f.dir, t.repo, t.project)), tried: lock.tried, optOut: lock.optOut };
+    const fp = planSync(state.skills, t.project, fl, values, include);
+    for (const item of fp.install) {
+      const { entry } = item;
+      try {
+        const files = renderFiles(await download(entry.path), item.answers);
+        await installSkillIn(f.dir, fl, entry.name, files, { force: ctx.opts.force, label: `${f.label}/${entry.name}` });
+        fl.skills[entry.name] = { id: entry.id, stage: entry.stage, sha: entry.sha, valuesHash: item.valuesHash, installedAt: new Date().toISOString() };
+        if (!report.installed.some((i) => i.id === entry.id)) report.installed.push({ id: entry.id, name: entry.name, reason: item.reason });
+      } catch (e) {
+        const message = e instanceof InstallConflict ? `${e.message}; rename yours or rerun with --force to replace it` : (e as Error).message;
+        report.failed.push({ id: entry.id, message });
+      }
     }
+    for (const r of fp.remove) {
+      await uninstallSkillIn(f.dir, fl, r.name);
+      if (!report.removed.some((x) => x.id === r.id)) report.removed.push({ id: r.id, name: r.name, reason: r.reason });
+    }
+    fp.unchanged.forEach((e) => unchanged.add(e.id));
+    fl.tried = fp.tried;
+    fl.optOut = fp.optOut;
+    if (t.kind === "project") await syncGitignoreIn(f.dir, fl);
+    await writeLockIn(f.dir, fl);
   }
-  for (const r of plan.remove) {
-    await uninstallSkillIn(t.dir, lock, r.name);
-    report.removed.push({ id: r.id, name: r.name, reason: r.reason });
+  report.unchanged = [...unchanged].filter((id) => ![...report.installed, ...report.failed].some((x) => x.id === id));
+  for (const f of t.stale) {
+    await clearFolder(f.dir, await readLockIn(f.dir, t.repo, t.project));
+    (report.cleared ??= []).push(f.label);
   }
-  lock.tried = plan.tried;
-  lock.optOut = plan.optOut;
-  if (t.root) await syncGitignore(t.root, lock);
-  await writeLockIn(t.dir, lock);
 
   for (const w of plan.waiting) {
     report.questions.push(...toQuestions(w.entry, w.fields, await answersElsewhere(t.repo, t.project, w.entry.id)));
   }
 
   const head = t.kind === "global" ? "Your org skills" : t.project;
-  io.say(`${M}${c.bold(head)} ${c.dim("·")} ${c.dim(t.repo)}${t.kind === "global" ? ` ${c.dim("·")} ${c.dim(where(t))}` : ""}`);
+  io.say(`${M}${c.bold(head)} ${c.dim("·")} ${c.dim(t.repo)}${t.kind === "global" || t.folders.length > 1 ? ` ${c.dim("·")} ${c.dim(folderList(t.folders))}` : ""}`);
   const w = Math.max(0, ...report.installed.map((i) => i.id.length), ...report.removed.map((r) => r.id.length)) + 3;
-  const why: Record<string, string> = { gone: "deleted from the repo", elsewhere: "moved to ~/.claude/skills", "not-offered": "removed" };
+  const why: Record<string, string> = { gone: "deleted from the repo", elsewhere: "moved to your global skills", "not-offered": "removed" };
   for (const i of report.installed) io.say(`${M}${c.ok("+")} ${pad(i.id, w)}${c.dim(i.reason === "new" ? "installed" : i.reason === "answers" ? "new answers" : "updated")}`);
   for (const r of report.removed) io.say(`${M}${c.bad("−")} ${pad(r.id, w)}${c.dim(why[r.reason] ?? "removed")}`);
+  for (const l of report.cleared ?? []) io.say(`${M}${c.bad("−")} ${c.dim(`removed from ${l}`)}`);
   for (const f of report.failed) io.say(`${M}${c.bad("✗")} ${f.id}  ${c.bad(f.message)}`);
   if (report.unchanged.length) io.say(`${M}${c.ok("✓")} ${c.dim(`${report.unchanged.length} up to date`)}`);
   if (!report.installed.length && !report.removed.length && !report.unchanged.length && !plan.waiting.length) io.say(`${M}${c.dim(`○ No ${t.kind === "global" ? "org " : ""}skills ${t.kind === "global" ? "yet" : "for this project yet"}.`)}`);
@@ -412,22 +470,22 @@ export async function runSync(ctx: Ctx, t: Target, opts: { state?: RemoteState; 
  * once setup points at the same repo. Its local copies are then removed by the project's sync.
  */
 async function moveOrgToGlobal(p: Target, g: Target) {
-  const pl = await readLockIn(p.dir, p.repo, p.project);
+  const pl = await readChoices(p);
   const org = (id: string) => id.startsWith(`${ORG_SCOPE}/`);
   const moving = [...pl.tried.filter(org), ...pl.optOut.filter(org)];
   const pv = await loadValues(p.repo, p.project);
   const orgAnswers = Object.entries(pv).filter(([id]) => org(id));
   if (!moving.length && !orgAnswers.length) return;
-  const gl = await readLockIn(g.dir, g.repo, g.project);
+  const gl = await readChoices(g);
   const gv = await loadValues(g.repo, g.project);
   for (const id of pl.tried.filter(org)) if (!gl.tried.includes(id)) gl.tried.push(id);
   for (const id of pl.optOut.filter(org)) if (!gl.optOut.includes(id)) gl.optOut.push(id);
   for (const [id, a] of orgAnswers) gv[id] = { ...a, ...gv[id] };
   pl.tried = pl.tried.filter((id) => !org(id));
   pl.optOut = pl.optOut.filter((id) => !org(id));
-  await writeLockIn(g.dir, gl);
+  await writeChoices(g, gl);
   await saveValues(g.repo, g.project, gv);
-  await writeLockIn(p.dir, pl);
+  await writeChoices(p, pl);
 }
 
 /** Apply --answers to whichever install each skill belongs to. */
@@ -475,6 +533,72 @@ async function syncAll(ctx: Ctx, staged: { project?: { state: RemoteState; lock?
   if (!p) return gr!;
   const pr = await runSync(ctx, p, staged.project ?? {});
   return merge(pr, gr);
+}
+
+// ---- agents ----
+
+/** Agent ids from the command line, or an error naming the ones skillet doesn't know. */
+function parseAgents(ids: string[]): string[] {
+  const list = ids.flatMap((s) => s.split(",")).map((s) => s.trim()).filter(Boolean);
+  const bad = list.filter((id) => !findAgent(id));
+  if (bad.length) throw new CliError("unknown_agent", `skillet doesn't know ${bad.join(", ")}: run skillet agents --all for the list`, EXIT.usage, { unknown: bad });
+  if (!list.length) throw usage("name at least one agent, like claude-code or codex");
+  return [...new Set(list.map((id) => findAgent(id)!.id))];
+}
+
+/**
+ * Tick folders at a terminal: Claude Code's, the shared one, and any other whose agent is detected or
+ * already chosen. Agents that read the same folder are one row. Nothing ticked keeps what was there.
+ */
+async function pickAgents(ctx: Ctx): Promise<void> {
+  const chosen = await readAgents();
+  const found = detectAgents();
+  const has = (ids: string[] | null, p: Place) => !!ids && p.agents.some((id) => ids.includes(id));
+  const always = (p: Place) => p.agents.includes("claude-code") || p.agents.includes(SHARED_AGENT);
+  const rows = places().filter((p) => always(p) || has(found, p) || has(chosen, p));
+  const picked = await ctx.io.checklist(
+    "Where should skills be installed?",
+    rows.map((p) => ({ label: p.label, note: placeNames(p), checked: chosen ? has(chosen, p) : p.agents.includes("claude-code") || has(found, p) })),
+    "Use",
+  );
+  // Agents already named in a ticked folder stay named.
+  const next = rows.flatMap((p, i) => {
+    if (!picked[i]) return [];
+    const named = p.agents.filter((id) => chosen?.includes(id));
+    return named.length ? named : [p.agents.includes(SHARED_AGENT) ? SHARED_AGENT : p.agents[0]];
+  });
+  await writeAgents(next.length ? next : await chosenAgents());
+  ctx.io.say(`${M}  ${c.dim("Agent not listed?")} ${c.brand("skillet agents --all")}\n`);
+}
+
+/** --agents, or a question the first time (`always`: every time) someone is at a terminal. */
+async function settleAgents(ctx: Ctx, always = false): Promise<void> {
+  if (ctx.opts.agents !== undefined) await writeAgents(parseAgents([ctx.opts.agents]));
+  else if (stagesWanted(ctx) && (always || !(await readAgents()))) await pickAgents(ctx);
+}
+
+export async function agents(ctx: Ctx, ids: string[]): Promise<Result> {
+  const { io } = ctx;
+  if (ids.length) {
+    await writeAgents(parseAgents(ids));
+  } else if (stagesWanted(ctx) && !ctx.opts.all) {
+    await pickAgents(ctx);
+  } else {
+    const on = await chosenAgents();
+    const mine = places().filter((p) => p.agents.some((id) => on.includes(id)));
+    const lines = ctx.opts.all
+      ? places().flatMap((p) => p.agents.map((id) => ({ on: mine.includes(p), head: id, note: p.label })))
+      : mine.map((p) => ({ on: true, head: p.label, note: placeNames(p) }));
+    const w = Math.max(...lines.map((l) => l.head.length)) + 3;
+    for (const l of lines) io.say(`${M}${l.on ? c.ok("✓") : " "} ${c.bold(pad(l.head, w))}${c.dim(l.note)}`);
+    if (!ctx.opts.all) io.say(`\n${M}${c.dim("Change them:")} ${c.brand("skillet agents <id> …")}  ${c.dim("· every id:")} ${c.brand("skillet agents --all")}`);
+    return { agents: on, detected: detectAgents(), available: AGENTS.map((a) => ({ id: a.id, name: a.name, project: a.project, global: `~/${a.global}` })) };
+  }
+  const on = await chosenAgents();
+  io.say(`${M}${c.ok("✓")} ${places().filter((p) => p.agents.some((id) => on.includes(id))).map((p) => c.bold(p.label)).join(", ")}`);
+  io.say("");
+  if (!(await ctx.global()) && !(await ctx.project())) return { agents: on };
+  return { ...(await syncAll(ctx)), agents: on };
 }
 
 // ---- setup ----
@@ -762,6 +886,7 @@ export async function setup(ctx: Ctx): Promise<Result> {
   await writeGlobalConfig({ repo, ...(opts.ref ? { ref: opts.ref } : {}) });
   ctx.forget();
   io.say("");
+  await settleAgents(ctx, true);
   const g = (await ctx.globalTarget())!;
   const state = await ctx.state(g.repo, g.ref);
   const staged = stagesWanted(ctx) ? await setupStages(ctx, g, state) : {};
@@ -783,6 +908,7 @@ export async function init(ctx: Ctx, projectArg?: string): Promise<Result> {
     const differs = (projectArg && projectArg !== existing.project) || (opts.repo && !sameRepo(repoString(parseRepo(opts.repo)), existing.repo));
     if (!differs) {
       // Re-running init at a terminal walks through the stages again, so skills can be re-picked.
+      await settleAgents(ctx);
       const t = (await ctx.projectTarget(existing))!;
       const state = await ctx.state(existing.repo, opts.ref ?? existing.ref);
       const staged = stagesWanted(ctx) ? await setupStages(ctx, t, state) : {};
@@ -807,13 +933,14 @@ export async function init(ctx: Ctx, projectArg?: string): Promise<Result> {
   const root = existing && opts.force ? existing.root : cwd;
   await writeProjectFile(root, { repo, project, ...(opts.ref ? { ref: opts.ref } : {}) });
   ctx.forget();
+  await settleAgents(ctx);
   const p: Project = { repo, project, root, ...(opts.ref ? { ref: opts.ref } : {}) };
   const t = (await ctx.projectTarget(p))!;
   const isNew = !state.projects.includes(project);
   io.say(`${M}${c.ok("✓")} Wrote ${c.bold(".skillet")}  ${c.dim(`${project} · ${repo}`)}`);
   io.say(`${M}  ${c.dim("Commit it so teammates get the same skills.")}`);
   if (isNew) io.say(`${M}${c.warn("!")} ${repo} has no ${c.bold(`projects/${project}/`)} yet, so this project gets the org skills only.`);
-  if (t.orgElsewhere) io.say(`${M}  ${c.dim("Org skills come from your setup, in ~/.claude/skills; this repo gets the project's own.")}`);
+  if (t.orgElsewhere) io.say(`${M}  ${c.dim("Org skills come from your setup; this repo gets the project's own.")}`);
   io.say("");
   const staged = stagesWanted(ctx) ? await setupStages(ctx, t, state) : {};
   const report = await syncAll(ctx, { project: { state, ...staged } });
@@ -821,6 +948,7 @@ export async function init(ctx: Ctx, projectArg?: string): Promise<Result> {
 }
 
 export async function sync(ctx: Ctx): Promise<Result> {
+  if (ctx.opts.agents !== undefined) await settleAgents(ctx);
   return syncAll(ctx);
 }
 
@@ -829,8 +957,8 @@ async function installedState(ctx: Ctx, repo: string) {
   const out = { installed: new Set<string>(), tried: new Set<string>(), optOut: new Set<string>() };
   for (const t of [await ctx.globalTarget(), await ctx.projectTarget()]) {
     if (!t || !sameRepo(t.repo, repo)) continue;
-    const lock = await readLockIn(t.dir, t.repo, t.project);
-    for (const s of Object.values(lock.skills)) out.installed.add(s.id);
+    for (const f of t.folders) for (const s of Object.values((await readLockIn(f.dir, t.repo, t.project)).skills)) out.installed.add(s.id);
+    const lock = await readChoices(t);
     lock.tried.forEach((id) => out.tried.add(id));
     lock.optOut.forEach((id) => out.optOut.add(id));
   }
@@ -912,7 +1040,7 @@ async function resolveInstalled(ctx: Ctx, query: string) {
   const state = await ctx.state(repo, ref);
   const entry = resolveSkill(state, query, await projectFor(ctx, repo));
   const t = await ctx.targetFor(entry, repo);
-  const lock = await readLockIn(t.dir, t.repo, t.project);
+  const lock = await readChoices(t);
   const values = await loadValues(t.repo, t.project);
   return { state, entry, t, lock, values };
 }
@@ -1004,8 +1132,9 @@ export async function vote(ctx: Ctx, query?: string): Promise<Result> {
 async function refuseRenderedCopy(ctx: Ctx, dir: string) {
   const abs = resolve(dir);
   for (const t of [await ctx.projectTarget(), await ctx.globalTarget()]) {
-    if (!t || dirname(abs) !== resolve(t.dir)) continue;
-    const lock = await readLockIn(t.dir, t.repo, t.project);
+    const f = t && [...t.folders, ...t.stale].find((f) => dirname(abs) === resolve(f.dir));
+    if (!t || !f) continue;
+    const lock = await readLockIn(f.dir, t.repo, t.project);
     if (lock.skills[basename(abs)]) {
       throw new CliError("rendered_copy", `${dir} is your installed copy, with your answers filled in. Get the template with skillet source ${lock.skills[basename(abs)].id}, edit that, and use it instead`);
     }

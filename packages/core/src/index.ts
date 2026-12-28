@@ -8,6 +8,7 @@ export * from "./catalog.js";
 export * from "./github.js";
 export * from "./remote.js";
 export * from "./project.js";
+export * from "./agents.js";
 export * from "./values.js";
 export * from "./install.js";
 export * from "./plan.js";

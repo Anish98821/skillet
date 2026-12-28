@@ -76,8 +76,8 @@ export function userSkillsRoot(): string {
  * Put the bundled `skillet` skill in the user's skills folder, or refresh it when the CLI version changed.
  * Leaves alone a `skillet` folder the user made themselves. Returns the folder when it wrote something.
  */
-export async function ensureSelfSkill(skillMd: string, version: string): Promise<string | null> {
-  const dir = join(userSkillsRoot(), SELF_SKILL);
+export async function ensureSelfSkill(skillMd: string, version: string, root = userSkillsRoot()): Promise<string | null> {
+  const dir = join(root, SELF_SKILL);
   const marker = join(dir, SELF_MARKER);
   if (existsSync(dir)) {
     if (!existsSync(marker)) return null;
@@ -86,8 +86,16 @@ export async function ensureSelfSkill(skillMd: string, version: string): Promise
     } catch {}
   }
   const enc = new TextEncoder();
-  return writeFolder(userSkillsRoot(), SELF_SKILL, [
+  return writeFolder(root, SELF_SKILL, [
     { rel: "SKILL.md", content: enc.encode(skillMd) },
     { rel: SELF_MARKER, content: enc.encode(JSON.stringify({ version }) + "\n") },
   ]);
+}
+
+/** Take skillet's own skill out of a folder again. Leaves one the user made. */
+export async function removeSelfSkill(root: string): Promise<boolean> {
+  const dir = join(root, SELF_SKILL);
+  if (!existsSync(join(dir, SELF_MARKER))) return false;
+  await rm(dir, { recursive: true, force: true });
+  return true;
 }

@@ -1,5 +1,5 @@
 import { existsSync, statSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { parseRepo, repoString } from "./github.js";
 import { isProjectId } from "./layout.js";
@@ -132,7 +132,7 @@ export async function writeLockIn(dir: string, lock: Lock): Promise<void> {
 const BEGIN = "# >>> skillet: installed skills, managed by `skillet sync`";
 const END = "# <<< skillet";
 
-/** The managed block for .claude/skills/.gitignore. */
+/** The managed block for a skills folder's .gitignore. */
 export function gitignoreBlock(names: string[], ignoreSelf: boolean): string {
   const lines = [BEGIN];
   if (ignoreSelf) lines.push(`/${GITIGNORE}`);
@@ -159,7 +159,11 @@ export function updateGitignore(existing: string | null, block: string): string 
  * so the repo's own committed skills in that folder are untouched.
  */
 export async function syncGitignore(projectRoot: string, lock: Lock): Promise<void> {
-  const dir = skillsRoot(projectRoot);
+  return syncGitignoreIn(skillsRoot(projectRoot), lock);
+}
+
+/** syncGitignore for any skills folder. */
+export async function syncGitignoreIn(dir: string, lock: Lock): Promise<void> {
   await mkdir(dir, { recursive: true });
   const p = join(dir, GITIGNORE);
   const existing = existsSync(p) ? await readFile(p, "utf8") : null;
@@ -169,4 +173,26 @@ export async function syncGitignore(projectRoot: string, lock: Lock): Promise<vo
   }
   const next = updateGitignore(existing, gitignoreBlock(Object.keys(lock.skills), lock.ownsGitignore));
   if (next !== existing) await writeFile(p, next);
+}
+
+/**
+ * Remove what skillet put in a skills folder it no longer installs into: the skills in its lock, the
+ * lock, and its .gitignore block. Everything else in the folder stays. Returns the skill names removed.
+ */
+export async function clearFolder(dir: string, lock: Lock): Promise<string[]> {
+  const names = Object.keys(lock.skills);
+  for (const n of names) await rm(join(dir, n), { recursive: true, force: true });
+  const p = join(dir, GITIGNORE);
+  const text = existsSync(p) ? await readFile(p, "utf8") : null;
+  const start = text?.indexOf(BEGIN) ?? -1;
+  const end = text?.indexOf(END) ?? -1;
+  if (text != null && start >= 0 && end > start) {
+    const rest = (text.slice(0, start).trimEnd() + text.slice(end + END.length)).trim();
+    if (rest) await writeFile(p, rest + (text.includes("\r\n") ? "\r\n" : "\n"));
+    else await rm(p);
+  }
+  await rm(join(dir, LOCK_FILE), { force: true });
+  // Only goes if nothing else is in there.
+  await rmdir(dir).then(() => rmdir(dirname(dir))).catch(() => undefined);
+  return names;
 }

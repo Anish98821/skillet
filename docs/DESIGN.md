@@ -164,3 +164,14 @@ Most of the time, an agent runs skillet for the user, not the user at a terminal
 - **What setup checks:** `skillet.json` exists and parses, admins are listed, Discussions are on and the vote category exists, Actions are on and allowed to open pull requests, the skillet workflow exists, and `catalog.json` has been written (if not, setup starts an index run). It doesn't check "Read and write permissions" for the workflow token: the template's workflow asks for the permissions it needs.
 - **Login is `gh` or a token for now.** GitHub's device login (show a code, enter it at github.com/login/device) would need a registered OAuth App for its client id. Until one is registered, setup without a token stops with `needs_login` and says to run `gh auth login`.
 - **Open:** when an org skill (global) and a project skill (local) share a name, it isn't tested which one Claude Code uses. Skillet installs both.
+
+## Changed while building (2026-12-28): other agents
+
+- **Skills install for any agent, not only Claude Code.** `skillet agents` picks them. The table is in `packages/core/src/agents.ts`, copied from vercel-labs/skills. Most agents share `.agents/skills/`.
+- **It's a personal setting**, in `~/.skillet/config.json`. `.skillet` is committed, and one teammate's agent shouldn't fill another's checkout with folders.
+- **Copies, not links.** Vercel's CLI keeps one copy and links the others to it. Skillet re-renders on every sync anyway, so copies can't drift, and they need no fallback where links fail.
+- **Each folder has its own lock** and is synced on its own, so a newly added folder catches up without a migration. What a person tries and skips is written to every lock.
+- **Dropped agents are found by their lock.** Sync looks for a lockfile in every known folder that isn't chosen, and removes what it lists.
+- **The picker asks where, not who.** Each row is a folder, with its agents as a note: choosing Codex or Codex and Cursor would install the same files. `universal` (Vercel's name) stands for `.agents/skills`. Rows other than Claude Code's and the shared one show when their agent is detected (its home folder holds more than skills) or already chosen.
+- **Project-only agents are left out** (Eve, Replit, PromptScript): installs are per person and git-ignored, so they'd never reach those.
+- **Open:** some agents may read both `.claude/skills/` and `.agents/skills/`, and would then list a skill twice. Not tested in any agent.

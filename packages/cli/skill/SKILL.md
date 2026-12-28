@@ -13,6 +13,8 @@ The team keeps its Claude skills in one GitHub repo. Each skill sits in a stage:
 
 Skills live under `org/` (every project) or `projects/<id>/` (one project). `skillet setup` points skillet at the team's skills repo and installs the org skills for the user everywhere, in `~/.claude/skills/`. A product repo names its project in a `.skillet` file at its root; skillet installs that project's skills into the repo's `.claude/skills/` and keeps them out of git. (A project whose `.skillet` names a different repo from setup's also gets that repo's org skills locally.)
 
+Those are the folders for Claude Code. For other agents (Codex, Cursor and so on) the same skills go in `.agents/skills/` or the agent's own folder. Which agents is the user's own setting: `skillet agents --json` shows it.
+
 Many skills are templates. Their `{{placeholders}}` get filled from each person's own answers (a save folder, say), stored per person and per project outside the repo.
 
 ## Run it
@@ -52,6 +54,7 @@ Paths must be absolute or start with `~`. Booleans take yes or no.
 | Set up a repo that has `.skillet` | `skillet init --json` |
 | Set up a new product repo | `skillet init <project> --json`, then suggest committing `.skillet` |
 | Pull updates | `skillet sync --json` |
+| Install for other agents too | `skillet agents <id> <id> --json`: the full list, since agents left out are removed. `skillet agents --json` shows the current ones (`agents`) and every id (`available`) |
 | See what's offered | `skillet list --json` (`--all` for every project) |
 | Read one skill | `skillet show <skill> --json` |
 | Try a proposal | `skillet try <skill> --json` |
@@ -68,11 +71,11 @@ Paths must be absolute or start with `~`. Booleans take yes or no.
 ## How to behave
 
 - If a command fails with `not_initialized` outside any project, offer `skillet setup`.
-- In a repo with a `.skillet` file but no `.claude/skills/.skillet-lock.json`, offer to run `skillet init`.
+- In a repo with a `.skillet` file but no `.skillet-lock.json` in its skills folder (`.claude/skills/`, `.agents/skills/`), offer to run `skillet init`.
 - When the user wants something a skill might do, run `skillet list --json` first. Suggest trying a match before you write a new skill.
 - `vote`, `propose`, `contribute`, `promote`, and `setup` when it makes or fixes a repo, act for the user on GitHub. Without `--yes` they stop with exit 4 and a `plan`. Show the user the plan, and pass `--yes` only after they agree.
 - `setup` failing with `needs_login` means there's no GitHub token: ask the user to run `gh auth login` themselves (it's interactive), then retry.
 - `setup`'s result has `setup.role` (`admin`, `member` or `read only`) and `setup.findings`: tell the user about findings they can't fix, so they can pass them to an admin.
-- Never contribute from `.claude/skills/<name>`: that copy has the user's answers filled in. Use `skillet source` to get the template.
+- Never contribute from an installed folder like `.claude/skills/<name>`: that copy has the user's answers filled in. Use `skillet source` to get the template.
 - After the user has used a skill they tried for a while, ask whether they'd like to vote for it.
 - Template answers are personal. Don't copy one person's answers into a repo, a PR or a skill.
